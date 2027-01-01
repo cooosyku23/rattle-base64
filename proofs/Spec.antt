@@ -21,15 +21,6 @@ from std.List use cons≢nil
 -- ---- リスト
 
 -- 末尾に1つずつ足した列を、まとめて足した形に直す。
-pub shift1 : (front : List ℕ) (a : ℕ) (more : List ℕ) → (front ++ [ a ]) ++ more ≡ front ++ (a ∷ more)
-shift1 [] a more = refl
-shift1 (f ∷ front) a more = ap (λ (t : List ℕ). f ∷ t) (shift1 front a more)
-
-pub shift2 : (front : List ℕ) (a b : ℕ) (more : List ℕ)
-    → ((front ++ [ a ]) ++ [ b ]) ++ more ≡ front ++ (a ∷ b ∷ more)
-shift2 [] a b more = refl
-shift2 (f ∷ front) a b more = ap (λ (t : List ℕ). f ∷ t) (shift2 front a b more)
-
 pub shift3 : (front : List ℕ) (a b c : ℕ) (more : List ℕ)
     → (((front ++ [ a ]) ++ [ b ]) ++ [ c ]) ++ more ≡ front ++ (a ∷ b ∷ c ∷ more)
 shift3 [] a b c more = refl
@@ -41,9 +32,6 @@ shift4 [] a b c d more = refl
 shift4 (f ∷ front) a b c d more = ap (λ (t : List ℕ). f ∷ t) (shift4 front a b c d more)
 
 -- `more` が空のとき。
-pub snoc1 : (front : List ℕ) (a : ℕ) → front ++ [ a ] ≡ front ++ (a ∷ [])
-snoc1 front a = refl
-
 pub snoc2 : (front : List ℕ) (a b : ℕ) → (front ++ [ a ]) ++ [ b ] ≡ front ++ (a ∷ b ∷ [])
 snoc2 [] a b = refl
 snoc2 (f ∷ front) a b = ap (λ (t : List ℕ). f ∷ t) (snoc2 front a b)

@@ -133,8 +133,9 @@ jobs:
           reset; bash "$repo/demo/make-build-a.sh" "$work"; run build-a
           reset; (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch"); run patched-b
           reset; bash "$repo/demo/make-build-a.sh" "$work"; (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch"); run patched-a
-          # encode の requires の行を除く（docs/SPEC.md の9節2）。
+          # encode の requires の行を除く（docs/SPEC.md の9節2）。その requires を手で証明している部分も除く。
           reset
+          sed -i '/ENCODE-REQUIRES-BEGIN/,/ENCODE-REQUIRES-END/d' "$work/proofs/Canonical.antt"
           python3 - "$work/src/lib.rt" <<'PY'
           import sys
           path = sys.argv[1]
@@ -146,20 +147,6 @@ jobs:
           open(path, "w", encoding="utf-8").write(text.replace(old, "    ensures spec {"))
           PY
           run no-requires
-          # ---- ここから下は、実装中の試し。後で取り除く。
-          # Canonical.antt の「余りビットが 0」を得る戦術を grind_qf に替えた版（パッチ前とパッチ後）。
-          swap_tactic() {
-            sed -i 's/= grind auto in$/= grind_qf in/' "$work/proofs/Canonical.antt"
-            grep -c '= grind_qf in$' "$work/proofs/Canonical.antt"
-          }
-          reset; swap_tactic; run qf-b
-          reset; swap_tactic; (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch"); run qf-patched-b
-          # 証明が実装の誤りを見つけることの確かめ。encode の2つ目の6ビット値の引数を入れ替える。
-          reset; sed -i 's/to_char(sextet1(b0, b1))/to_char(sextet1(b1, b0))/' "$work/src/lib.rt"; grep -c 'sextet1(b1, b0)' "$work/src/lib.rt"; run mutant-encode
-          # decode の2つ目のバイトの引数を入れ替える。
-          reset; sed -i 's/byte1(c1, c2)/byte1(c2, c1)/' "$work/src/lib.rt"; grep -c 'byte1(c2, c1)' "$work/src/lib.rt"; run mutant-decode
-          # encodes_back の目標の名前を表示させる。
-          reset; sed -i 's/use decode-returns-clause-canonical-goal, encodes_back-returns-goal$/&, encodes_back-zzz/' "$work/proofs/Canonical.antt"; grep -c 'encodes_back-zzz' "$work/proofs/Canonical.antt"; run probe-names
           echo "======== まとめ ========"
           printf '%s\n' "${summary[@]}"
           exit 0
