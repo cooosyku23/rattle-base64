@@ -1,0 +1,382 @@
+-- 参照仕様とリストについての補題。関数の目標は引用しない。
+from Rattle.base64.specs use
+    Bytes, char_of, encode, encoded_length, padding, pads_from, sextet0, sextet1, sextet2, sextet3
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use
+    drop_of_length-le, length-append, length-drop, length-take_of_le, take-append-drop, take_of_length-le
+from std.List use cons≢nil
+
+-- ---- リスト
+
+-- 末尾に1つずつ足した列を、まとめて足した形に直す。
+pub shift3 : (front : List ℕ) (a b c : ℕ) (more : List ℕ)
+    → (((front ++ [ a ]) ++ [ b ]) ++ [ c ]) ++ more ≡ front ++ (a ∷ b ∷ c ∷ more)
+shift3 [] a b c more = refl
+shift3 (f ∷ front) a b c more = ap (λ (t : List ℕ). f ∷ t) (shift3 front a b c more)
+
+pub shift4 : (front : List ℕ) (a b c d : ℕ) (more : List ℕ)
+    → ((((front ++ [ a ]) ++ [ b ]) ++ [ c ]) ++ [ d ]) ++ more ≡ front ++ (a ∷ b ∷ c ∷ d ∷ more)
+shift4 [] a b c d more = refl
+shift4 (f ∷ front) a b c d more = ap (λ (t : List ℕ). f ∷ t) (shift4 front a b c d more)
+
+-- `more` が空のとき。
+pub snoc2 : (front : List ℕ) (a b : ℕ) → (front ++ [ a ]) ++ [ b ] ≡ front ++ (a ∷ b ∷ [])
+snoc2 [] a b = refl
+snoc2 (f ∷ front) a b = ap (λ (t : List ℕ). f ∷ t) (snoc2 front a b)
+
+pub snoc3 : (front : List ℕ) (a b c : ℕ) → ((front ++ [ a ]) ++ [ b ]) ++ [ c ] ≡ front ++ (a ∷ b ∷ c ∷ [])
+snoc3 [] a b c = refl
+snoc3 (f ∷ front) a b c = ap (λ (t : List ℕ). f ∷ t) (snoc3 front a b c)
+
+pub snoc4 : (front : List ℕ) (a b c d : ℕ)
+    → (((front ++ [ a ]) ++ [ b ]) ++ [ c ]) ++ [ d ] ≡ front ++ (a ∷ b ∷ c ∷ d ∷ [])
+snoc4 [] a b c d = refl
+snoc4 (f ∷ front) a b c d = ap (λ (t : List ℕ). f ∷ t) (snoc4 front a b c d)
+
+-- 続けて読んだ添字の事実から、drop と take の形を得る。
+pub three-dropped : (s : List ℕ) (i p0 p1 p2 : ℕ)
+    → get_elem? s i ≡ Some p0 → get_elem? s (i + 1) ≡ Some p1 → get_elem? s (i + 2) ≡ Some p2
+    → drop i s ≡ p0 ∷ p1 ∷ p2 ∷ drop (i + 3) s
+three-dropped s i p0 p1 p2 h0 h1 h2 =
+    let n2 : i + 1 + 1 ≡ i + 2 = omega in
+    let n3 : i + 2 + 1 ≡ i + 3 = omega in
+    let d1 : drop (i + 1) s ≡ p1 ∷ drop (i + 2) s =
+      drop_next s (i + 1) h1 ∙ ap (λ (k : ℕ). p1 ∷ drop k s) n2 in
+    let d2 : drop (i + 2) s ≡ p2 ∷ drop (i + 3) s =
+      drop_next s (i + 2) h2 ∙ ap (λ (k : ℕ). p2 ∷ drop k s) n3 in
+    drop_next s i h0
+    ∙ ap (λ (t : List ℕ). p0 ∷ t) d1
+    ∙ ap (λ (t : List ℕ). p0 ∷ p1 ∷ t) d2
+
+pub four-dropped : (s : List ℕ) (i p0 p1 p2 p3 : ℕ)
+    → get_elem? s i ≡ Some p0 → get_elem? s (i + 1) ≡ Some p1 → get_elem? s (i + 2) ≡ Some p2
+    → get_elem? s (i + 3) ≡ Some p3
+    → drop i s ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ drop (i + 4) s
+four-dropped s i p0 p1 p2 p3 h0 h1 h2 h3 =
+    let n4 : i + 3 + 1 ≡ i + 4 = omega in
+    let d3 : drop (i + 3) s ≡ p3 ∷ drop (i + 4) s =
+      drop_next s (i + 3) h3 ∙ ap (λ (k : ℕ). p3 ∷ drop k s) n4 in
+    three-dropped s i p0 p1 p2 h0 h1 h2 ∙ ap (λ (t : List ℕ). p0 ∷ p1 ∷ p2 ∷ t) d3
+
+pub four-taken : (s : List ℕ) (i p0 p1 p2 p3 : ℕ)
+    → get_elem? s i ≡ Some p0 → get_elem? s (i + 1) ≡ Some p1 → get_elem? s (i + 2) ≡ Some p2
+    → get_elem? s (i + 3) ≡ Some p3
+    → take (i + 4) s ≡ take i s ++ (p0 ∷ p1 ∷ p2 ∷ p3 ∷ [])
+four-taken s i p0 p1 p2 p3 h0 h1 h2 h3 =
+    let n2 : i + 1 + 1 ≡ i + 2 = omega in
+    let n3 : i + 2 + 1 ≡ i + 3 = omega in
+    let n4 : i + 3 + 1 ≡ i + 4 = omega in
+    let t1 : take (i + 1) s ≡ take i s ++ [ p0 ] = take_next s i h0 in
+    let t2 : take (i + 2) s ≡ take (i + 1) s ++ [ p1 ] =
+      ap (λ (k : ℕ). take k s) (sym n2) ∙ take_next s (i + 1) h1 in
+    let t3 : take (i + 3) s ≡ take (i + 2) s ++ [ p2 ] =
+      ap (λ (k : ℕ). take k s) (sym n3) ∙ take_next s (i + 2) h2 in
+    let t4 : take (i + 4) s ≡ take (i + 3) s ++ [ p3 ] =
+      ap (λ (k : ℕ). take k s) (sym n4) ∙ take_next s (i + 3) h3 in
+    t4
+    ∙ ap (λ (t : List ℕ). t ++ [ p3 ]) t3
+    ∙ ap (λ (t : List ℕ). (t ++ [ p2 ]) ++ [ p3 ]) t2
+    ∙ ap (λ (t : List ℕ). ((t ++ [ p1 ]) ++ [ p2 ]) ++ [ p3 ]) t1
+    ∙ snoc4 (take i s) p0 p1 p2 p3
+
+-- 最後の4文字を読んだとき、入力は「それより前」と「その4文字」に分かれる。
+pub last-four : (s : List ℕ) (i p0 p1 p2 p3 : ℕ) → length s ≡ i + 4
+    → get_elem? s i ≡ Some p0 → get_elem? s (i + 1) ≡ Some p1 → get_elem? s (i + 2) ≡ Some p2
+    → get_elem? s (i + 3) ≡ Some p3
+    → (drop i s ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ []) × (s ≡ take i s ++ (p0 ∷ p1 ∷ p2 ∷ p3 ∷ []))
+last-four s i p0 p1 p2 p3 len h0 h1 h2 h3 =
+    let le : length s ≤ i + 4 = omega in
+    let empty : drop (i + 4) s ≡ [] = drop_of_length-le s {i = i + 4} le in
+    let dropped : drop i s ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ [] =
+      four-dropped s i p0 p1 p2 p3 h0 h1 h2 h3 ∙ ap (λ (t : List ℕ). p0 ∷ p1 ∷ p2 ∷ p3 ∷ t) empty in
+    (dropped, sym (take-append-drop i s) ∙ ap (λ (t : List ℕ). take i s ++ t) dropped)
+
+-- ---- 長さの補題（docs/SPEC.md の4.1節）。すべての x について、|specs.encode x| = 4⌈|x|/3⌉。
+
+pub encode-length : (x : List ℕ) → length (encode x) ≡ encoded_length (length x)
+encode-length [] = omega
+encode-length (b0 ∷ []) = omega
+encode-length (b0 ∷ b1 ∷ []) = omega
+encode-length (b0 ∷ b1 ∷ b2 ∷ rest) =
+    let before : length (encode rest) ≡ 4 * ((length rest + 2) / 3) = encode-length rest in
+    omega
+
+-- 空の列になるのは、空の列を符号化したときだけ。
+pub encode-nil : (x : List ℕ) → encode x ≡ [] → x ≡ []
+encode-nil [] same = refl
+encode-nil (b0 ∷ []) same = absurd (cons≢nil same)
+encode-nil (b0 ∷ b1 ∷ []) same = absurd (cons≢nil same)
+encode-nil (b0 ∷ b1 ∷ b2 ∷ rest) same = absurd (cons≢nil same)
+
+-- 長さが3の倍数の列の後ろに続けたものは、別々に符号化してつないだものと同じ。
+pub encode-append : (front back : List ℕ) → length front % 3 ≡ 0
+    → encode (front ++ back) ≡ encode front ++ encode back
+encode-append [] back whole = refl
+encode-append (b0 ∷ []) back whole = absurd omega
+encode-append (b0 ∷ b1 ∷ []) back whole = absurd omega
+encode-append (b0 ∷ b1 ∷ b2 ∷ rest) back whole =
+    let less : length rest % 3 ≡ 0 = omega in
+    ap (λ (t : List ℕ).
+        char_of (sextet0 b0) ∷ char_of (sextet1 b0 b1) ∷ char_of (sextet2 b1 b2) ∷ char_of (sextet3 b2) ∷ t)
+      (encode-append rest back less)
+
+-- ---- encode のループ
+
+-- 3バイトを読んで4文字を出す1回分。
+pub encode-step : (x out : List ℕ) (i b0 b1 b2 : ℕ)
+    → out ++ encode (drop i x) ≡ encode x
+    → get_elem? x i ≡ Some b0 → get_elem? x (i + 1) ≡ Some b1 → get_elem? x (i + 2) ≡ Some b2
+    → ((((out ++ [ char_of (sextet0 b0) ]) ++ [ char_of (sextet1 b0 b1) ]) ++ [ char_of (sextet2 b1 b2) ])
+        ++ [ char_of (sextet3 b2) ]) ++ encode (drop (i + 3) x)
+      ≡ encode x
+encode-step x out i b0 b1 b2 before h0 h1 h2 =
+    let dropped : drop i x ≡ b0 ∷ b1 ∷ b2 ∷ drop (i + 3) x = three-dropped x i b0 b1 b2 h0 h1 h2 in
+    shift4 out (char_of (sextet0 b0)) (char_of (sextet1 b0 b1)) (char_of (sextet2 b1 b2)) (char_of (sextet3 b2))
+      (encode (drop (i + 3) x))
+    ∙ ap (λ (t : List ℕ). out ++ encode t) (sym dropped)
+    ∙ before
+
+-- 余りがないとき。
+pub encode-rest0 : (x out : List ℕ) (i : ℕ)
+    → out ++ encode (drop i x) ≡ encode x → length x ≤ i → out ≡ encode x
+encode-rest0 x out i before all =
+    let empty : drop i x ≡ [] = drop_of_length-le x {i = i} all in
+    sym (append-nil out) ∙ ap (λ (t : List ℕ). out ++ encode t) (sym empty) ∙ before
+
+-- 1バイト余ったとき。
+pub encode-rest1 : (x out : List ℕ) (i b0 : ℕ)
+    → out ++ encode (drop i x) ≡ encode x → length x ≡ i + 1 → get_elem? x i ≡ Some b0
+    → (((out ++ [ char_of (sextet0 b0) ]) ++ [ char_of (sextet1 b0 0) ]) ++ [ 61 ]) ++ [ 61 ] ≡ encode x
+encode-rest1 x out i b0 before len h0 =
+    let le : length x ≤ i + 1 = omega in
+    let empty : drop (i + 1) x ≡ [] = drop_of_length-le x {i = i + 1} le in
+    let dropped : drop i x ≡ b0 ∷ [] = drop_next x i h0 ∙ ap (λ (t : List ℕ). b0 ∷ t) empty in
+    snoc4 out (char_of (sextet0 b0)) (char_of (sextet1 b0 0)) 61 61
+    ∙ ap (λ (t : List ℕ). out ++ encode t) (sym dropped)
+    ∙ before
+
+-- 2バイト余ったとき。
+pub encode-rest2 : (x out : List ℕ) (i b0 b1 : ℕ)
+    → out ++ encode (drop i x) ≡ encode x → length x ≡ i + 2
+    → get_elem? x i ≡ Some b0 → get_elem? x (i + 1) ≡ Some b1
+    → (((out ++ [ char_of (sextet0 b0) ]) ++ [ char_of (sextet1 b0 b1) ]) ++ [ char_of (sextet2 b1 0) ]) ++ [ 61 ]
+      ≡ encode x
+encode-rest2 x out i b0 b1 before len h0 h1 =
+    let n2 : i + 1 + 1 ≡ i + 2 = omega in
+    let le : length x ≤ i + 2 = omega in
+    let empty : drop (i + 2) x ≡ [] = drop_of_length-le x {i = i + 2} le in
+    let d1 : drop (i + 1) x ≡ b1 ∷ [] =
+      drop_next x (i + 1) h1 ∙ ap (λ (k : ℕ). b1 ∷ drop k x) n2 ∙ ap (λ (t : List ℕ). b1 ∷ t) empty in
+    let dropped : drop i x ≡ b0 ∷ b1 ∷ [] = drop_next x i h0 ∙ ap (λ (t : List ℕ). b0 ∷ t) d1 in
+    snoc4 out (char_of (sextet0 b0)) (char_of (sextet1 b0 b1)) (char_of (sextet2 b1 0)) 61
+    ∙ ap (λ (t : List ℕ). out ++ encode t) (sym dropped)
+    ∙ before
+
+-- ---- decode、T1 の向き。符号化したものの先頭から、元のバイトの形を読み取る。
+
+-- 先頭の4文字の後ろにまだ文字があるなら、元の列は3バイト以上で、4文字はその3バイトから決まる。
+pub block-of : (rem : List ℕ) (p0 p1 p2 p3 : ℕ) (rest : List ℕ)
+    → Bytes rem → encode rem ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ rest → 0 < length rest
+    → (a : ℕ) × (b : ℕ) × (c : ℕ) × (more : List ℕ)
+      × (rem ≡ a ∷ b ∷ c ∷ more) × (a < 256) × (b < 256) × (c < 256)
+      × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b c))
+      × (p3 ≡ char_of (sextet3 c)) × Bytes more × (encode more ≡ rest)
+block-of [] p0 p1 p2 p3 rest bytes same nonempty = absurd (cons≢nil (sym same))
+block-of (a ∷ []) p0 p1 p2 p3 rest bytes same nonempty =
+    let lengths_same : length (encode (a ∷ [])) ≡ length (p0 ∷ p1 ∷ p2 ∷ p3 ∷ rest) =
+      ap (λ (t : List ℕ). length t) same in
+    absurd omega
+block-of (a ∷ b ∷ []) p0 p1 p2 p3 rest bytes same nonempty =
+    let lengths_same : length (encode (a ∷ b ∷ [])) ≡ length (p0 ∷ p1 ∷ p2 ∷ p3 ∷ rest) =
+      ap (λ (t : List ℕ). length t) same in
+    absurd omega
+block-of (a ∷ b ∷ c ∷ more) p0 p1 p2 p3 rest bytes same nonempty =
+    (a, b, c, more, refl, bytes.0, bytes.1.0, bytes.1.1.0,
+      sym (ap (λ (t : List ℕ). get_or t 0 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 1 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 2 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 3 0) same),
+      bytes.1.1.1,
+      ap (λ (t : List ℕ). drop 4 t) same)
+
+-- 4文字で終わるなら、元の列は1〜3バイト。
+pub last-of : (rem : List ℕ) (p0 p1 p2 p3 : ℕ)
+    → Bytes rem → encode rem ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ []
+    → ((a : ℕ) × (rem ≡ a ∷ []) × (a < 256)
+        × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a 0)) × (p2 ≡ 61) × (p3 ≡ 61))
+      ⊎ (((a : ℕ) × (b : ℕ) × (rem ≡ a ∷ b ∷ []) × (a < 256) × (b < 256)
+          × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b 0))
+          × (p3 ≡ 61))
+        ⊎ ((a : ℕ) × (b : ℕ) × (c : ℕ) × (rem ≡ a ∷ b ∷ c ∷ []) × (a < 256) × (b < 256) × (c < 256)
+          × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b c))
+          × (p3 ≡ char_of (sextet3 c))))
+last-of [] p0 p1 p2 p3 bytes same = absurd (cons≢nil (sym same))
+last-of (a ∷ []) p0 p1 p2 p3 bytes same =
+    inl (a, refl, bytes.0,
+      sym (ap (λ (t : List ℕ). get_or t 0 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 1 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 2 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 3 0) same))
+last-of (a ∷ b ∷ []) p0 p1 p2 p3 bytes same =
+    inr (inl (a, b, refl, bytes.0, bytes.1.0,
+      sym (ap (λ (t : List ℕ). get_or t 0 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 1 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 2 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 3 0) same)))
+last-of (a ∷ b ∷ c ∷ more) p0 p1 p2 p3 bytes same =
+    let ended : more ≡ [] = encode-nil more (ap (λ (t : List ℕ). drop 4 t) same) in
+    inr (inr (a, b, c, ap (λ (t : List ℕ). a ∷ b ∷ c ∷ t) ended, bytes.0, bytes.1.0, bytes.1.1.0,
+      sym (ap (λ (t : List ℕ). get_or t 0 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 1 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 2 0) same),
+      sym (ap (λ (t : List ℕ). get_or t 3 0) same)))
+
+-- ---- decode、T2 の向き。出したバイトを符号化すると、読んだ文字になる。
+
+pub canonical-step : (s out tail : List ℕ) (i p0 p1 p2 p3 : ℕ)
+    → encode out ≡ take i s → length out % 3 ≡ 0
+    → get_elem? s i ≡ Some p0 → get_elem? s (i + 1) ≡ Some p1 → get_elem? s (i + 2) ≡ Some p2
+    → get_elem? s (i + 3) ≡ Some p3
+    → encode tail ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ []
+    → encode (out ++ tail) ≡ take (i + 4) s
+canonical-step s out tail i p0 p1 p2 p3 before whole h0 h1 h2 h3 block =
+    encode-append out tail whole
+    ∙ ap (λ (t : List ℕ). t ++ encode tail) before
+    ∙ ap (λ (t : List ℕ). take i s ++ t) block
+    ∙ sym (four-taken s i p0 p1 p2 p3 h0 h1 h2 h3)
+
+-- ---- decode、T5。末尾の `=` の数は、最後の4文字で決まる。
+
+pub pads-append : (count : ℕ) (front back : List ℕ)
+    → pads_from count (front ++ back) ≡ pads_from (pads_from count front) back
+pads-append count [] back = refl
+pads-append count (c ∷ front) back = pads-append (cond (eqb c 61) (count + 1) 0) front back
+
+pub padding-last : (front : List ℕ) (p0 p1 p2 p3 : ℕ) → p1 ≢ 61
+    → padding (front ++ (p0 ∷ p1 ∷ p2 ∷ p3 ∷ [])) ≡ cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0
+padding-last front p0 p1 p2 p3 valid =
+    let split : pads_from 0 (front ++ (p0 ∷ p1 ∷ p2 ∷ p3 ∷ []))
+        ≡ pads_from (pads_from 0 front) (p0 ∷ p1 ∷ p2 ∷ p3 ∷ []) =
+      pads-append 0 front (p0 ∷ p1 ∷ p2 ∷ p3 ∷ []) in
+    let counted : pads_from (pads_from 0 front) (p0 ∷ p1 ∷ p2 ∷ p3 ∷ [])
+        ≡ cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0 = grind in
+    split ∙ counted
+
+-- ---- 各要素が 256 未満であること
+
+-- スライスの要素の範囲の事実（添字ごとの形）から、Bytes を得る。
+pub bytes-of : (x : List ℕ) → ((i v : ℕ) → get_elem? x i ≡ Some v → v < 256) → Bytes x
+bytes-of [] each = tt
+bytes-of (b ∷ rest) each = (each zero b refl, bytes-of rest (λ i. each (suc i)))
+
+-- ---- decode のループ
+
+pub length-snoc3 : (out : List ℕ) (a b c : ℕ) → length (((out ++ [ a ]) ++ [ b ]) ++ [ c ]) ≡ length out + 3
+length-snoc3 out a b c =
+    let sum : length (((out ++ [ a ]) ++ [ b ]) ++ [ c ]) ≡ length out + length (a ∷ b ∷ c ∷ []) =
+      ap (λ (t : List ℕ). length t) (snoc3 out a b c) ∙ length-append out (a ∷ b ∷ c ∷ []) in
+    omega
+
+-- T1 の向きの1回分。入力が x を符号化したもので、読んだ4文字の後ろにまだ文字があるなら、
+-- x の続きは3バイト a・b・c で、4文字はその3バイトから決まる。
+pub round-trip-block : (s x out : List ℕ) (i p0 p1 p2 p3 : ℕ)
+    → ((rem : List ℕ) × (x ≡ out ++ rem) × Bytes rem × (drop i s ≡ encode rem))
+    → get_elem? s i ≡ Some p0 → get_elem? s (i + 1) ≡ Some p1 → get_elem? s (i + 2) ≡ Some p2
+    → get_elem? s (i + 3) ≡ Some p3
+    → i + 4 < length s
+    → (a : ℕ) × (b : ℕ) × (c : ℕ) × (more : List ℕ)
+      × (a < 256) × (b < 256) × (c < 256)
+      × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b c))
+      × (p3 ≡ char_of (sextet3 c))
+      × (x ≡ (((out ++ [ a ]) ++ [ b ]) ++ [ c ]) ++ more) × Bytes more × (drop (i + 4) s ≡ encode more)
+round-trip-block s x out i p0 p1 p2 p3 before h0 h1 h2 h3 inside =
+    let dropped : drop i s ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ drop (i + 4) s = four-dropped s i p0 p1 p2 p3 h0 h1 h2 h3 in
+    let left : length (drop (i + 4) s) ≡ length s - (i + 4) = length-drop (i + 4) s in
+    let nonempty : 0 < length (drop (i + 4) s) = omega in
+    let found = block-of before.0 p0 p1 p2 p3 (drop (i + 4) s) before.2 (sym before.3 ∙ dropped) nonempty in
+    (found.0, found.1, found.2, found.3, found.5, found.6, found.7, found.8, found.9, found.10, found.11,
+      before.1 ∙ ap (λ (t : List ℕ). out ++ t) found.4 ∙ sym (shift3 out found.0 found.1 found.2 found.3),
+      found.12, sym found.13)
+
+-- T1 の向きの最後。入力が x を符号化したもので、読んだ4文字が最後の4文字なら、x の続きは1〜3バイト。
+pub round-trip-last : (s x out : List ℕ) (i last p0 p1 p2 p3 : ℕ)
+    → ((rem : List ℕ) × (x ≡ out ++ rem) × Bytes rem × (drop i s ≡ encode rem))
+    → i ≡ last → length s ≡ last + 4
+    → get_elem? s last ≡ Some p0 → get_elem? s (last + 1) ≡ Some p1 → get_elem? s (last + 2) ≡ Some p2
+    → get_elem? s (last + 3) ≡ Some p3
+    → ((a : ℕ) × (x ≡ out ++ (a ∷ [])) × (a < 256)
+        × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a 0)) × (p2 ≡ 61) × (p3 ≡ 61))
+      ⊎ (((a : ℕ) × (b : ℕ) × (x ≡ out ++ (a ∷ b ∷ [])) × (a < 256) × (b < 256)
+          × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b 0))
+          × (p3 ≡ 61))
+        ⊎ ((a : ℕ) × (b : ℕ) × (c : ℕ) × (x ≡ out ++ (a ∷ b ∷ c ∷ [])) × (a < 256) × (b < 256) × (c < 256)
+          × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b c))
+          × (p3 ≡ char_of (sextet3 c))))
+round-trip-last s x out i last p0 p1 p2 p3 before at_end len h0 h1 h2 h3 =
+    let four = last-four s last p0 p1 p2 p3 len h0 h1 h2 h3 in
+    let block : encode before.0 ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ [] =
+      sym before.3 ∙ ap (λ (k : ℕ). drop k s) at_end ∙ four.0 in
+    elim (last-of before.0 p0 p1 p2 p3 before.2 block) [
+      | inl one ↦
+        inl (one.0, before.1 ∙ ap (λ (t : List ℕ). out ++ t) one.1, one.2, one.3, one.4, one.5, one.6)
+      | inr longer ↦
+        elim longer [
+          | inl two ↦
+            inr (inl (two.0, two.1, before.1 ∙ ap (λ (t : List ℕ). out ++ t) two.2,
+              two.3, two.4, two.5, two.6, two.7, two.8))
+          | inr three ↦
+            inr (inr (three.0, three.1, three.2, before.1 ∙ ap (λ (t : List ℕ). out ++ t) three.3,
+              three.4, three.5, three.6, three.7, three.8, three.9, three.10))
+        ]
+    ]
+
+-- T5 の最後の計算。
+pub size-arith : (total front i n k pads counted : ℕ)
+    → front * 4 ≡ i * 3 → n ≡ i + 4 → k + pads ≡ 3 → counted ≡ pads → total ≡ front + k
+    → total ≡ 3 * (n / 4) - counted
+size-arith total front i n k pads counted quarter len sum same grown = omega
+
+-- T5。最後のブロックから k バイト（1〜3）を出したとき、出したバイト数は 3 * (|s| / 4) − (末尾の `=` の数)。
+pub size-done : (s out new : List ℕ) (last k b0 b1 b2 p0 p1 p2 p3 : ℕ)
+    → length out * 4 ≡ last * 3 → length s ≡ last + 4
+    → get_elem? s last ≡ Some p0 → get_elem? s (last + 1) ≡ Some p1 → get_elem? s (last + 2) ≡ Some p2
+    → get_elem? s (last + 3) ≡ Some p3
+    → new ≡ out ++ take k (b0 ∷ b1 ∷ b2 ∷ [])
+    → 1 ≤ k → k ≤ 3 → k + cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0 ≡ 3 → p1 ≢ 61
+    → length new ≡ 3 * (length s / 4) - padding s
+size-done s out new last k b0 b1 b2 p0 p1 p2 p3 quarter len h0 h1 h2 h3 pushed least most sum valid =
+    let four = last-four s last p0 p1 p2 p3 len h0 h1 h2 h3 in
+    let counted : padding s ≡ cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0 =
+      ap (λ (t : List ℕ). padding t) four.1 ∙ padding-last (take last s) p0 p1 p2 p3 valid in
+    let taken : length (take k (b0 ∷ b1 ∷ b2 ∷ [])) ≡ k = length-take_of_le k (b0 ∷ b1 ∷ b2 ∷ []) most in
+    let grown : length new ≡ length out + k =
+      ap (λ (t : List ℕ). length t) pushed
+      ∙ length-append out (take k (b0 ∷ b1 ∷ b2 ∷ []))
+      ∙ ap (λ (m : ℕ). length out + m) taken in
+    size-arith (length new) (length out) last (length s) k (cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0) (padding s)
+      quarter len sum counted grown
+
+-- T2 の向きの最後。出したバイトを符号化すると、入力の全体になる。
+pub canonical-done : (s out tail : List ℕ) (i last p0 p1 p2 p3 : ℕ)
+    → encode out ≡ take i s → length out * 4 ≡ i * 3 → i ≡ last → length s ≡ last + 4
+    → get_elem? s last ≡ Some p0 → get_elem? s (last + 1) ≡ Some p1 → get_elem? s (last + 2) ≡ Some p2
+    → get_elem? s (last + 3) ≡ Some p3
+    → encode tail ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ []
+    → encode (out ++ tail) ≡ s
+canonical-done s out tail i last p0 p1 p2 p3 before quarter at_end len h0 h1 h2 h3 block =
+    let whole : length out % 3 ≡ 0 = omega in
+    let le : length s ≤ last + 4 = omega in
+    canonical-step s out tail last p0 p1 p2 p3 (before ∙ ap (λ (k : ℕ). take k s) at_end) whole h0 h1 h2 h3 block
+    ∙ take_of_length-le s {i = last + 4} le

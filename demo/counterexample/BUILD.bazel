@@ -1,0 +1,20 @@
+# 反例テスト（docs/SPEC.md の6.4節）。demo/break-canonical.patch を当てた本体 //:base64 を呼ぶ。
+# このクレートに限り `proved = False` を書く。`proved = False` は、そのルールと依存先の証明を省くので、
+# 証明が通らなくなったパッチ後の本体も、コンパイルして動かせる。本体の BUILD.bazel には書かない。
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "counterexample",
+    proved = False,
+    deps = [
+        "//:base64",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "counterexample_test",
+    size = "small",
+    crate = ":counterexample",
+    proved = False,
+)

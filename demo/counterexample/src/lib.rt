@@ -1,0 +1,27 @@
+#![targets("x86_64-linux")]
+
+//! 反例テスト（docs/SPEC.md の6.4節）。
+//! 余りビットの判定を外した本体（demo/break-canonical.patch を当てたもの）に対して実行する。
+//! 判定を外すと、`Zg==` のほかに `Zh==` も `f` に復号される。書き方が1通りでなくなる（T2 が破れる）。
+//! パッチを当てていない本体に対しては、1つ目のテストが落ちる。
+
+#[cfg(test)]
+use base64::{decode, encode};
+
+/// `Zh==` は、2文字目の余りビットが 0 でない。判定を外した decode は、これを `f` として受け付ける。
+#[test]
+fn decode_accepts_text_with_spare_bits() {
+    let accepted = match decode(b"Zh==") {
+        Some(out) => out.as_slice() == b"f",
+        None => false,
+    };
+    assert!(accepted);
+}
+
+/// `f` を符号化したものは `Zg==` で、`Zh==` ではない。
+#[test]
+fn encode_gives_another_text() {
+    let text = encode(b"f");
+    assert!(text.as_slice() == b"Zg==");
+    assert!(text.as_slice() != b"Zh==");
+}

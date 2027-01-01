@@ -5,7 +5,8 @@
 - Rattleについての記述は、https://github.com/anthropics/rattle のコミット`3237c1496bb7566637d2bacf51c67d8c984d4e56`（2026-12-17）の原文を読んで確かめたものです。読んだ範囲は次のとおりです。
   - 全文：`skills/rattle/SKILL.md`、`skills/rattle/references/large.md`、`rattle/docs/GUIDE.md`、`rattle/tests/runner/README.md`、`rattle/tests/outside/`の設定ファイル
   - 一部：`README.md`、`skills/rattle/references/errors.md`、`rattle/README.md`、`rattle/docs/REFERENCE.md`、`rattle/compiler/proving/`の`derivation/README.md`と`proof-terms/README.md`、`rattle/bazel/`の`rules.bzl`・`proofs.bzl`・`dev.bzl`、`rattle/library/alloc/src/vec.rt`、`rattle/examples/zlib/`（`round_trip`）、`rattle/tests/programs/library_variants.sh`
-- 2027-01-01に、小さな関数を使ってGitHub Actionsで試しました（[1回目](https://github.com/cooosyku23/rattle-base64/actions/runs/53076931043)、[2回目](https://github.com/cooosyku23/rattle-base64/actions/runs/53078041604)、[3回目](https://github.com/cooosyku23/rattle-base64/actions/runs/53083181753)。1回目の不合格は、CIに書いた判定の誤りによる）。確かめたことは、9節に「実測」と書きます。Base64のコードは、まだありません。「推論」「未確認」と書いたものは、9節に従って実機で確かめます。
+- 2027-01-01に、小さな関数を使ってGitHub Actionsで試しました（[1回目](https://github.com/cooosyku23/rattle-base64/actions/runs/53076931043)、[2回目](https://github.com/cooosyku23/rattle-base64/actions/runs/53078041604)、[3回目](https://github.com/cooosyku23/rattle-base64/actions/runs/53083181753)。1回目の不合格は、CIに書いた判定の誤りによる）。確かめたことは、9節に「実測」と書きます。
+- その後、Base64の本体を実装し、9節の「実機」の項目をCIで確かめました。結果は、9節の各項目に、実験したコミットとCIの実行を付けて書いています。本文に「推論」と書いたことのうち実機で確かめたものも、結果は9節にあります。
 - 原文や実機の結果と食い違ったら、そちらを優先してください。
 
 ## 1. 目的
@@ -70,21 +71,17 @@
 ### 3.3 公開APIと、証明する性質
 **公開API**
 - `encode(x: &[u8]) -> Vec<u8>`
-  - `requires`：`4⌈|x|/3⌉ ≤ usize::MAX`（64ビット環境では `|x| ≤ (usize::MAX/4)·3` と同じ）
-  - この`requires`は、出力の長さの計算が桁あふれしないことを示すためのもの。`Vec::with_capacity`と`push`の契約に`requires`はないので、これより厳しくする必要はない。64ビット環境では常に成り立つ見込みで、無くせるかを実機で確かめる（9節2）。
+  - `requires`はない。出力の長さ `4⌈|x|/3⌉` の計算が桁あふれしないことは、`requires`を置かなくても証明できた（9節2）。当初は `4⌈|x|/3⌉ ≤ usize::MAX` を`requires`に置く設計だったが、無くせると分かったので無くした。
 - `decode(s: &[u8]) -> Option<Vec<u8>>`
 
 **この節の言葉の意味**
 - 「バイト列」は、各要素が0〜255の列のこと。契約の中でバイト列を`List ℕ`で表すときは、各要素が0〜255であることを条件に含めます。
 
 **証明する性質**（どれも公開APIの契約として証明する）
-- **T1 往復**：`encode`の`requires`を満たすすべてのバイト列`x`について、`decode(encode(x)) = Some(x)`
+- **T1 往復**：すべてのバイト列`x`について、`decode(encode(x)) = Some(x)`
 - **T2 書き方が1通り**：すべてのバイト列`s`と、すべてのバイト列`x`について、`decode(s) = Some(x)` ならば `encode(x) = s`
-  - このとき`encode(x)`の`requires`は、次の順で自動的に満たされる。
-    - `decode(s) = Some(x)`なら、decodeの契約（4.1節）から`specs.encode(x) ≡ s`。
-    - 長さの補題（4.1節）から`|s| = 4⌈|x|/3⌉`。
-    - `s`は実在するバイト列なので`|s| ≤ usize::MAX`。
-- **T3 必ず終わる**：`requires`を満たすすべての入力について、パニックせず、必ず停止する（`#[total]`）。
+  - `encode`に`requires`はないので、`decode`が返した`x`をそのまま`encode`に渡せる。
+- **T3 必ず終わる**：すべての入力について、パニックせず、必ず停止する（`#[total]`）。
   - 対象外：スタックやヒープが尽きたときの強制終了と、スレッドが飢えたとき。
 - **T4 範囲と桁あふれ**：表引き、`Vec`への読み書き、算術演算は、どれも範囲内・桁あふれなし。Rattleの通常の添字と演算に課される証明として示す。
 - **T5 長さ**
@@ -96,20 +93,20 @@ T2があるので、余りビットを無視する寛容なデコーダ（`Zh==`
 ## 4. 実装方針
 
 ### 4.1 参照仕様と契約
-- `specs/`には、encodeの参照仕様（3.1を素直に書いたもの）だけを置く。
-- **長さの補題**：「すべてのバイト列`x`について、`|specs.encode(x)| = 4⌈|x|/3⌉`」を、公開APIの契約とは別に、独立に証明する。T2の`requires`を導くのに使う（3.3節）。`proofs/`に`pub`の補題として書く（9節1）。
+- `specs/`には、encodeの参照仕様（3.1を素直に書いたもの）と、契約の文が使う言葉の定義（長さの式`encoded_length`、バイト列であること`Bytes`、末尾の`=`の数`padding`）を置く。契約の節から使える定義は`specs.名前`などに限られるため。decodeの参照仕様は置かない。
+- **長さの補題**：「すべてのバイト列`x`について、`|specs.encode(x)| = 4⌈|x|/3⌉`」を、公開APIの契約とは別に、独立に証明する。`proofs/`に`pub`の補題として書く（9節1）。encodeの長さの節（T5）と、decodeのT1の証明に使う。
 - **encodeの実装の契約**
   - `result ≡ specs.encode(x)`
   - T5のencode側
 - **decodeの実装の契約**：encodeの参照仕様を決めれば、decodeはT1とT2にあたる2つだけで一意に決まる。
   - T1にあたるもの：「すべてのバイト列`x`について、`s ≡ specs.encode(x)` ならば `result ≡ Some(x)`」
-    - 実装の`encode`は呼ばず、参照仕様だけで述べているので、`encode`の`requires`による限定は付けない。こうすると、`encode`の上限がどう変わっても、decodeが一意に決まることは変わらない。
+    - 実装の`encode`は呼ばず、参照仕様だけで述べる。こうすると、実装の`encode`がどう変わっても、decodeが一意に決まることは変わらない。
   - T2にあたるもの：「すべてのバイト列`x`について、`result ≡ Some(x)` ならば `specs.encode(x) ≡ s`」
   - T5のdecode側
   - 3つの節には別々の名前を付ける（例：`ensures round_trip`、`ensures canonical`、`ensures size`）。落ちた証明を、名前で見分けるため（9節8）。
 - **公開関数どうしを組み合わせて確かめる関数**
   - `encode`と`decode`を実際に呼んで、T1とT2が型と`requires`も含めてつながることを示す、`#[total]`の証明用の関数（または補題）を置く。
-  - 実装の`encode`を呼ぶので、`encode`の`requires`が要る。T1は前提として課し、T2は3.3節の順で導く。
+  - 実装の`encode`に`requires`はないので、T1を確かめるものも、T2を確かめるものも、前提なしで書ける。
   - `rattle/examples/zlib/round_trip/src/main.rt`にならう。同じファイルの`round_trip`は、圧縮と展開を続けて呼び、`ensures { result ≡ Some data.now }`を付けている。
   - T1を確かめるものと、T2を確かめるものを、どのビルドで検査するかは6.3節の表に従う。
 - 3.2は、上の契約から決まるdecodeの動きを、人が読める形で書いたもの。実装とテストはこれを基準にする。
@@ -119,7 +116,7 @@ T2があるので、余りビットを無視する寛容なデコーダ（`Zh==`
 - **decodeの表**：256要素。引く位置は1バイトの値（0〜255）。アルファベットにないバイトは、無効の印（例：`0xFF`）にする。`=`も無効として扱い、最後のブロックだけ別に処理する。
 
 ### 4.3 余りビットの判定の置き方
-6節のデモのため、判定結果の真偽値を1か所で差し替えられるように書きます。証明は、分岐で得た事実を`known.if-…`のように分岐の名前で参照します。`if`の分岐そのものを消すと、その名前がなくなり、関係のない証明まで壊れうるためです（推論）。分岐の名前は条件の式から作られるので、判定の結果はいったん変数に入れ（例：`let is_canonical = …; if is_canonical { … }`）、パッチでは`let`の右辺だけを替えます。こうすれば名前は変わらない見込みです（推論）。置き方は次の2つで、9節9で両方試します。
+6節のデモのため、判定結果の真偽値を1か所で差し替えられるように書きます。証明は、分岐で得た事実を`known.if-…`のように分岐の名前で参照します。`if`の分岐そのものを消すと、その名前がなくなり、関係のない証明まで壊れうるためです（推論）。分岐の名前は条件の式から作られるので、判定の結果はいったん変数に入れ（例：`let is_canonical = …; if is_canonical { … }`）、パッチでは`let`の右辺だけを替えます。こうすれば名前は変わらない見込みです（推論）。置き方は次の2つで、1バイトだけを扱う縮小版で両方試した（9節9）。本体で採ったのは第一案（6.3節）で、第二案は本体では試していない。
 - **第一案：decodeの中の1つの式にする**
   - 6.3節の表の確かめ方をすべて満たせる組み合わせの中で、こちらの置き方を優先する（証明を追従させる場合は6.1節の範囲内）。
 - **第二案：小さな補助関数に切り出す**
@@ -127,7 +124,7 @@ T2があるので、余りビットを無視する寛容なデコーダ（`Zh==`
   - 補助関数の契約
     - ビルドA・B共通：「余りビットが0なら`true`を返す」（T1に必要）
     - ビルドBだけ：「`true`を返すなら余りビットは0」（T2に必要）
-  - 呼び出し側は補助関数の契約しか見ない（`SKILL.md`の"a caller never sees a body"）。そのため、パッチで落ちるのは補助関数の契約で、decodeのT2の証明は通ったまま（推論。実機では確かめていない）。
+  - 呼び出し側は補助関数の契約しか見ない（`SKILL.md`の"a caller never sees a body"）。そのため、パッチで落ちるのは補助関数の契約で、decodeのT2の証明は通ったまま（縮小版で確かめた。9節9。本体では試していない）。
 
 それぞれの置き方で、何が落ち、何を確かめるかは、6.3節の表にまとめます。
 
@@ -141,12 +138,18 @@ MODULE.bazel, BUILD.bazel, .bazelversion
                                       Bazelの構成（rattle_library、rattle_test）
 src/lib.rt                            実装と契約。先頭に #![targets("x86_64-linux")]
                                       通常テスト（#[test]）を含み、rattle_test で実行する
-specs/Lib.antt                        encodeの参照仕様
+specs/Lib.antt                        encodeの参照仕様と、契約の文が使う言葉の定義
 specs/ForTests.antt                   テストで使う仕様（必要なときだけ）
-proofs/Lib.antt                       既定の戦術と、AnTTでの証明（長さの補題を含む）
+proofs/Lib.antt                       既定の戦術と、下の証明のファイルの一覧
 proofs/Invariants.antt                ループの不変条件と、停止を示す量
-demo/counterexample/                  反例テスト用の別クレート（別バイナリまたは別テストクレート）
+proofs/Spec.antt                      参照仕様についての補題（長さの補題を含む）
+proofs/Tables.antt                    2つの表が参照仕様の文字の対応に合うことの証明
+proofs/Encode.antt                    encodeの証明
+proofs/Decode.antt                    decodeの証明（T1、T5、範囲）
+proofs/Canonical.antt                 T2だけのための証明（ビルドAでは取り除く）
+demo/counterexample/                  反例テスト用の別クレート
 demo/break-canonical.patch            6節のパッチ
+demo/make-build-a.sh                  写しからT2のためだけの部分を取り除いて、ビルドAを作る
 demo/verify-demo.sh                   6節の検証を、まとめて行うスクリプト
 .github/workflows/                    7.2節のCI
 README.md
@@ -194,8 +197,9 @@ README.md
 | 補助関数 | 1つ | 採らない | — | — |
 
 - 4行目を採らない理由：ビルドが1つだと、偽になった補助関数の契約を、T1やT5の証明も前提として使えてしまう。そのため、ほかの性質が正しく成り立っていることの根拠にならない。
-- 公開関数どうしを組み合わせて確かめる関数（4.1節）は、T1を確かめるものをビルドA（1つのビルドならそのビルド）で、T2を確かめるものをビルドB（1つのビルドならそのビルド）で検査する。この関数はdecodeの契約だけを見るので、パッチを当てても落ちない。落ちるのは、表の「落ちるはずの証明」の列のもの（推論。実機では確かめていない）。
+- 公開関数どうしを組み合わせて確かめる関数（4.1節）は、T1を確かめるものをビルドA（1つのビルドならそのビルド）で、T2を確かめるものをビルドB（1つのビルドならそのビルド）で検査する。この関数はdecodeの契約だけを見るので、パッチを当てても落ちない。落ちるのは、表の「落ちるはずの証明」の列のもの（表の1行目について、縮小版と本体で確かめた。9節9）。
 - 採る行は、4.3節と6.2節の第一案を優先し、9節の結果で決める。表の1〜3行目のどれについても、その行の確かめ方を満たせないときは、実装を止めて報告する。
+- **採った行：1行目**（decodeの中の式、AとBに分ける）。落ちるはずの証明は、`decode`の契約`canonical`（T2）の証明で、`proofs/Canonical.antt`の`decode-returns-clause-canonical`。本体で確かめた結果は9節9。
 - README、`verify-demo.sh`、6.5節の手順3には、採った行の「落ちるはずの証明」を、どの関数のどの証明か分かる形で書く。
 
 ### 6.4 反例テスト
@@ -268,7 +272,7 @@ README.md
     - `rattle-tools/setup-rattle`：利用者側のリポジトリでそのまま使えるが、スワップの追加がなく、Bazelの証明結果のキャッシュは利用者に任せている。
     - `rattle-foundation/setup-rattle`：Anthropicのものではなく、派生版のコンパイラを入れる。
   - 以上は各リポジトリのREADMEとactionの定義を読んで確かめたもの。実行したのは`CS21B043/setup-rattle`だけ（9節10）。
-- CIを起動する条件は、CIを作る前に決める。
+- CIは、ブランチへのpushで起動する（`.github/workflows/ci.yml`）。マージは行わない。
 
 ## 8. READMEの構成
 1. 一行説明：「`decode(encode(x)) = x` だけでなく、書き方が1通りしかないことまで証明したBase64」
@@ -281,7 +285,7 @@ README.md
    - `jowharshamshiri/basilisk`：値ごとに書き方が1通りであることを証明したと書いている。
 
 ## 9. 確かめたことと、これから確かめること
-「原文」は0節の資料で確かめたこと、「実測」はCIで動かして確かめたこと、「実機」は、これからCIで動かして確かめる項目です。「実機」の項目は、それぞれに必要なコードができた時点で、実装を進めながら確かめます。
+「原文」は0節の資料で確かめたこと、「実測」はCIで動かして確かめたこと、「実機」は、実装を進めながらCIで動かして確かめた項目で、結果に、実験したコミットとCIの実行を書きます。1バイトだけを扱う縮小版で確かめたものは「縮小版」、Base64の本体で確かめたものは「本体」と書きます。
 
 1. **契約と補題の書き方**
    - 原文
@@ -290,14 +294,17 @@ README.md
      - 関数に付けない補題は`proofs/Lib.antt`か`proofs/名前.antt`に書く（後者は`Lib.antt`に`pub mod 名前`を書く）。ほかのクレートから使う補題は`lemmas/`に書く。
      - ループには、`proofs/Invariants.antt`に不変条件を書く。`#[total]`の`while`と`loop`には、停止を示す量も要る。
    - 実機：T1とT2にあたる2つの節が、上の書き方で受け付けられるか。
+     - 結果：受け付けられ、証明も通った。縮小版はコミット`3d8a124`（実行[53092986996](https://github.com/cooosyku23/rattle-base64/actions/runs/53092986996)）、本体はコミット`45630ee`（実行[53103811227](https://github.com/cooosyku23/rattle-base64/actions/runs/53103811227)）。
+     - 本体の節は、`(x : List ℕ) → specs.Bytes x → s.now ≡ specs.encode x → result ≡ Some x`（T1）と、`(x : List ℕ) → result ≡ Some x → specs.encode x ≡ s.now`（T2）。
 2. **型とメソッドの契約**
    - 原文
      - `Vec<u8>`と`&[u8]`は、契約の中では`List ℕ`になる。
      - `Vec::new`と`Vec::with_capacity`の契約は`ensures { result ≡ [] }`、`push`は`ensures { self.new ≡ self.old ++ [ value ] }`で、どれも`requires`はない。
      - 引数や戻り値の要素が`u8`の範囲にあることは、証明の中で事実として使える。契約の中で量化した`x : List ℕ`には付かない（推論）ので、T1の節には、各要素が256未満という条件を書く。
      - 整数のスライスの長さは`isize`に収まることも、証明の中で事実として使える（`rattle/compiler/proving/proof-terms/README.md`）。64ビット環境では`|x| ≤ 2^63 − 1`なので、`4⌈|x|/3⌉`は`usize::MAX`を超えない。
-   - `requires`を3.3節より厳しくする必要はないので、T2の導き方（3.3節）も変えない。
    - 実機：`encode`の`requires`を無くせるか。無くせるなら、T1を「すべてのバイト列」について無条件で言えるので、無くすかどうかを決める。
+     - 結果：無くせた。`requires`の行を除いた写しで、証明がすべて通った（コミット`34337f9`、実行[53101328175](https://github.com/cooosyku23/rattle-base64/actions/runs/53101328175)）。無くすと決め、`requires`のない本体で証明とテストが通った（コミット`45630ee`、実行[53103811227](https://github.com/cooosyku23/rattle-base64/actions/runs/53103811227)）。
+     - `encode`の中の桁あふれの証明は、手で書かずに既定の戦術が解いた。戦術が、上の「スライスの長さは`isize`に収まる」という事実を使ったと考えられるが、どの事実を使ったかは出力に出ないので確かめていない（推論）。
 3. **ファイル名とルール名**
    - 原文：`load("@rattle//bazel:rules.bzl", "rattle_library")`、`rattle_library(name = …, deps = ["@rattle//library/std"])`、`rattle_test(name = …, crate = …)`、`proved = False`、`#![targets("x86_64-linux")]`、`specs/Lib.antt`、`specs/ForTests.antt`。Bazelの版は9.3.1。`proofs/`と`lemmas/`には`.antt`ファイルしか置けない。
    - 実測：外部のリポジトリから`rattle_library`と`rattle_test`を使えた。`MODULE.bazel`でのRattleの指定は`bazel_dep(name = "rattle")`だけで、場所は9節11の方法で渡した。
@@ -307,6 +314,9 @@ README.md
      - 標準ライブラリの最初の検査に、12コアで約5分かかる。
    - 実測：GitHub Actionsの`ubuntu-24.04`ランナー（4コア、メモリ15GiB、スワップは7.2節のactionが16GiB足して18GiB）で、キャッシュのない最初のビルドは、8分46秒と12分5秒だった（2回）。その後のテストは9秒と12秒だった。写しのビルドは、同じ実行の中で作ったキャッシュが効いて、7秒と11秒だった。前の実行で保存したキャッシュを使った3回目は、コードが2回目と同じで、証明の結果がすべてキャッシュから取られ、最初のビルドが46秒、ジョブ全体が約2分だった。メモリの最大使用量は測っていない。
    - 実機：Base64本体の証明でも、時間とメモリが足りるか。
+     - 結果：足りた。標準ライブラリの証明結果がキャッシュにある状態で、本体の証明とコンパイルのステップは56秒と73秒（コミット`049b0e5`の実行[53099951456](https://github.com/cooosyku23/rattle-base64/actions/runs/53099951456)、`34337f9`の実行[53101328175](https://github.com/cooosyku23/rattle-base64/actions/runs/53101328175)）。`demo/verify-demo.sh`の全体は54秒と97秒、ジョブ全体は2分29秒と3分27秒（コミット`73bf549`の実行[53103317886](https://github.com/cooosyku23/rattle-base64/actions/runs/53103317886)、`45630ee`の実行[53103811227](https://github.com/cooosyku23/rattle-base64/actions/runs/53103811227)）。
+     - このブランチの最初の実行は、キャッシュがなく、小さな仮の関数のビルドに811秒、ジョブ全体で約14分かかった（コミット`c5dde7d`、実行[53091377771](https://github.com/cooosyku23/rattle-base64/actions/runs/53091377771)）。
+     - メモリは、証明のステップの後の`free -h`で、使用中が1.8GiB（15GiB中）だった（実行[53101328175](https://github.com/cooosyku23/rattle-base64/actions/runs/53101328175)）。最大使用量は測っていない。キャッシュのない状態での本体の証明の時間も測っていない。
 5. **コマンド**
    - 原文
      - `bazel build //パッケージ:名前`：証明とコンパイル。テストの関数の証明も含む。
@@ -316,15 +326,29 @@ README.md
 6. **同梱スキル**：`skills/rattle`は読んだ。証明を書く前に、`skills/antt/SKILL.md`と`skills/rattle/references/lemmas.md`も読む。
 7. **ビルドAとBの分け方**：6.2節の方法に決めた。
    - 実機：T2の節と証明を取り除いた写しが、ビルドAとして通るか。
+     - 結果：通った。パッチを当てた後の写しでも通った。縮小版はコミット`3d8a124`（実行[53092986996](https://github.com/cooosyku23/rattle-base64/actions/runs/53092986996)）、本体はコミット`45630ee`（実行[53103811227](https://github.com/cooosyku23/rattle-base64/actions/runs/53103811227)）。
+     - 取り除く範囲は、`// T2-ONLY-BEGIN`から`// T2-ONLY-END`まで（`.antt`では`--`で始める）と、1行目に`-- T2-ONLY-FILE`と書いたファイル。`demo/make-build-a.sh`が取り除く。
+     - 本体で取り除くもの：`decode`の`canonical`の節、補助関数`full_block`・`last_block`の`sound`の節、ループの不変条件のうちT2の向きの部分とその証明、`proofs/Canonical.antt`、T2を確かめる関数`encodes_back`。
 8. **落ちた証明の見分け方**
    - 原文：ビルドは、解けなかった証明を、名前と、使える事実を付けて1つずつ表示する。`grep -E '^error|^    goal'`で抜き出せる。名前を付けた`ensures`の証明の名前は`returns-clause-節名`の形で（節名が`value`のときと、名前のない最初の`ensures`は`returns`）、分岐の中では、間に分岐の名前が入る。Rattle自身のテスト（`library_variants.sh`）は、落ちたものを2通りに取り出している。``error: `関数名` has goals``の行にある関数の名前と、`-->`の行が指す`.antt`ファイルの位置から読む、`proofs/`に書いた証明の名前。
    - 実測：契約の2つの節のうち1つを誤りにすると、`goal returns-clause-節名, line 行番号 : …`の形で、誤った節だけが表示された。行番号は、節ではなく本体の式の行だった。反例の値（`known.args.x`が`8`）も表示された。関数の名前は`goal`の行にはなく、その前の`error:`の行に出る。Bazelの`ERROR:`の行は、`Checking the theorem of 対象 failed`と、最後の`Build did NOT complete successfully`の2行だった。ビルドの終了コードは1。
    - 実機
      - T2の証明の実際の名前。
+       - 結果：目標の名前は`returns-clause-canonical`、`proofs/`に書く証明の名前は`decode-returns-clause-canonical`（本体、コミット`56181f7`の実行[53098346021](https://github.com/cooosyku23/rattle-base64/actions/runs/53098346021)と、`45630ee`の実行[53103811227](https://github.com/cooosyku23/rattle-base64/actions/runs/53103811227)）。
      - `proofs/`に手で書いた証明が落ちたときの表示の形。`goal`の行が出ず、`-->`の行が`.antt`ファイルを指す見込み（推論）。
+       - 結果：見込みのとおり。`goal`の行は出ず、`error:`の行には関数の名前も証明の名前もない。`--> proofs/Canonical.antt:39:60`のように、`.antt`ファイルの位置だけが出る（本体、コミット`45630ee`、実行[53103811227](https://github.com/cooosyku23/rattle-base64/actions/runs/53103811227)）。`demo/verify-demo.sh`は、その位置からさかのぼって最後の`pub 名前`を、落ちた証明の名前として取り出す。
+       - 本体のT2の証明にパッチを当てたときの`error:`の文は、「戦術が自分の上限で止まった（`grind` stopped at its own limit）。使った事実のもとでは目標が破れる」という形で、余りビットが`1`の反例を示す。縮小版で既定の戦術に任せた場合は、`goal returns-clause-canonical`の行と「the goal does not follow」という文だった（コミット`3d8a124`、実行[53092986996](https://github.com/cooosyku23/rattle-base64/actions/runs/53092986996)）。
      - 失敗があっても、ほかの証明を最後まで検査するか。`library_variants.sh`は、1回のビルドで複数の失敗をまとめて確かめているので、同じクレートの中では最初の失敗で止まらない見込み（推論）。
+       - 結果：同じクレートの1回の検査の中では、失敗がすべて表示された。3か所を同時に壊した縮小版で、3件とも表示された（手で書いた証明、同じ関数の別の節、後ろにある別の関数。コミット`cf9ed12`、実行[53093877463](https://github.com/cooosyku23/rattle-base64/actions/runs/53093877463)）。
+       - 合格した証明の一覧は、出力に出ない。テストの関数の証明は、本体とは別の検査（`//:base64.tests`）で行われる。別の検査どうしで、失敗がすべて表示されるかは確かめていない。このため「ほかの性質が通った」ことは、表示ではなく、ビルドAの成功で確かめる（6.3節の1行目）。
 9. **判定の置き方**（実機）：4.3節の2つの置き方それぞれで、パッチを当てた後も6.3節の表の確かめ方を満たせるか。
-10. **CIの土台**（実測）：7.2節のactionとコンパイラは、このリポジトリで動いた。小さな関数で、正しい証明とテストが通ることと、誤った契約だけが「落ちた証明」として表示されることを確かめた（`ci-trial/`）。
+   - 結果（縮小版）：2つの置き方とも満たせた（コミット`3d8a124`、実行[53092986996](https://github.com/cooosyku23/rattle-base64/actions/runs/53092986996)）。
+     - decodeの中の式：パッチの後、ビルドBで落ちたのはT2にあたる証明の1件だけ（Rattleの`error:`が1行、Bazelの`ERROR:`が2行）で、ビルドAは通った。`let`の右辺を替えても、分岐の名前`if-is_canonical`は変わらなかった。ただし、判定の演算の結果を表す事実`is_canonical`はパッチの後になくなるので、パッチの後も通す証明では、分岐の事実だけを使う。
+     - 補助関数：パッチの後、落ちたのは補助関数の「`true`を返すなら余りビットは0」の証明の1件だけで、decodeのT2の証明は通ったままだった。ビルドAは通った。
+   - 結果（本体）：第一案（decodeの中の式、AとBに分ける）を採り、6.3節の1行目の確かめ方を満たせた（コミット`45630ee`、実行[53103811227](https://github.com/cooosyku23/rattle-base64/actions/runs/53103811227)）。パッチの後、ビルドBで落ちたのは`proofs/Canonical.antt`の`decode-returns-clause-canonical`の1件だけ（`error:`が1行、`ERROR:`が2行、終了コード1）で、ビルドAは通った。補助関数の置き方は、本体では試していない。
+   - 公開関数どうしを組み合わせて確かめる関数は、パッチを当てても落ちなかった（縮小版はコミット`3ebbf68`の実行[53094351858](https://github.com/cooosyku23/rattle-base64/actions/runs/53094351858)、本体は上の実行。6.3節の推論のとおり）。
+   - パッチの後もT1の証明がそのまま通るように、decodeの内部の事実（補助関数の契約、ループの不変条件）は、T1の向きとT2の向きに分けて書いた。
+10. **CIの土台**（実測）：7.2節のactionとコンパイラは、このリポジトリで動いた。小さな関数で、正しい証明とテストが通ることと、誤った契約だけが「落ちた証明」として表示されることを確かめた。試し用の`ci-trial/`と`.github/workflows/ci-trial.yml`は、本番のCIができた後に削除した。
 11. **作業領域に写しても、Rattleを参照できるか**
     - 原文
       - `rattle/tests/outside`の`MODULE.bazel`は、Rattleの場所を相対パスで書いている。

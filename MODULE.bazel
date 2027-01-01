@@ -1,0 +1,4 @@
+# Rattle の場所は、コマンドの --override_module=rattle=... で渡す（docs/SPEC.md の9節11）。
+module(name = "rattle_base64")
+
+bazel_dep(name = "rattle")

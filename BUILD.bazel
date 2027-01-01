@@ -1,12 +1,12 @@
 load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
-    name = "accepted",
+    name = "base64",
     deps = ["@rattle//library/std"],
 )
 
 rattle_test(
-    name = "accepted_test",
+    name = "base64_test",
     size = "small",
-    crate = ":accepted",
+    crate = ":base64",
 )

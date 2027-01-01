@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Spec
+pub mod Tables
+pub mod Encode
+pub mod Decode
+-- T2-ONLY-BEGIN
+pub mod Canonical
+-- T2-ONLY-END
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.Bits use bit_laws
+
+pub ruleset default_tactic = (auto, bit_laws)

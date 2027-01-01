@@ -1,0 +1,86 @@
+# 証明・コンパイル・テストを行う CI（docs/SPEC.md の7.2節）。
+# ブランチへの push で動く。マージは行わない。
+# demo/verify-demo.sh を実行する。
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ランナーの性能を表示する
+        run: |
+          nproc
+          free -h
+          df -h /
+          grep -qw avx2 /proc/cpuinfo && echo "AVX2 あり"
+
+      # 非公式のビルド済みコンパイラ。action がハッシュを照合する。
+      - uses: CS21B043/setup-rattle@0f790c421bc7aa635cd3db409cca551f849e0fa5 # v1.0.3
+        with:
+          commit: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+      # デモの検証（docs/SPEC.md の6.5節）。正常な状態の証明と通常テスト、パッチで落ちる証明、反例テストを、
+      # すべてこのスクリプトで確かめる。
+      - name: デモの検証（demo/verify-demo.sh）
+        run: demo/verify-demo.sh
+
+      - name: 検証の後も、作業ツリーが変わっていないこと
+        run: |
+          changes="$(git status --porcelain --ignored)"
+          echo "git status --porcelain --ignored: '${changes}'"
+          [ -z "$changes" ]
+          # 作業領域と、そこで動かした Bazel のサーバーが残っていないこと。
+          left="$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'verify-demo.*')"
+          echo "残っている作業領域: '${left}'"
+          [ -z "$left" ]
+          servers="$(pgrep -af 'verify-demo\.' || true)"
+          echo "残っている Bazel のサーバー: '${servers}'"
+          [ -z "$servers" ]
+
+      # スクリプトが途中で失敗しても、作業ツリーを変えないこと。
+      - name: 失敗したときも、作業ツリーが変わらないこと
+        run: |
+          expect_failure() {
+            name=$1
+            shift
+            status=0
+            "$@" > "$RUNNER_TEMP/failure-$name.log" 2>&1 || status=$?
+            echo "======== $name ========"
+            tail -n 25 "$RUNNER_TEMP/failure-$name.log"
+            echo "[$name] 終了コード: $status"
+            changes="$(git status --porcelain --ignored)"
+            echo "[$name] git status --porcelain --ignored: '${changes}'"
+            if [ "$status" = 0 ]; then echo "[$name] 失敗するはずが、成功した"; return 1; fi
+            if [ -n "$changes" ]; then echo "[$name] 作業ツリーが変わった"; return 1; fi
+          }
+          # (1) Rattle の場所が誤っている。
+          expect_failure no-rattle env RATTLE_WORKSPACE="$RUNNER_TEMP/no-such-folder" demo/verify-demo.sh
+          # (2) 手順3の期待を外す。別の場所（encode の2つ目の6ビット値の引数）を変えるパッチを渡す。
+          mkdir -p "$RUNNER_TEMP/other/a/src" "$RUNNER_TEMP/other/b/src"
+          cp src/lib.rt "$RUNNER_TEMP/other/a/src/lib.rt"
+          sed 's/to_char(sextet1(b0, b1))/to_char(sextet1(b1, b0))/' src/lib.rt > "$RUNNER_TEMP/other/b/src/lib.rt"
+          (cd "$RUNNER_TEMP/other" && diff -U1 a/src/lib.rt b/src/lib.rt > other.patch) || true
+          grep -c '^+[^+]' "$RUNNER_TEMP/other/other.patch"
+          expect_failure other-patch env VERIFY_DEMO_PATCH="$RUNNER_TEMP/other/other.patch" demo/verify-demo.sh
+          grep -q '^失敗: \[手順3\] ビルドB' "$RUNNER_TEMP/failure-other-patch.log"
+
+      - name: 使った量を表示する
+        if: ${{ !cancelled() }}
+        run: |
+          free -h
+          df -h /
