@@ -44,6 +44,11 @@ jobs:
           grep -E '^error|^ +goal|^ +-->|^ERROR' "$RUNNER_TEMP/build.log" || echo "(なし)"
           exit "$status"
 
+      # S2（見通しの確認）の実験。変形した版を順にビルドして、落ちる証明を見る。後で取り除く。
+      - name: "S2: 変形版の実験"
+        if: ${{ !cancelled() }}
+        run: bash demo/s2/run-variants.sh
+
       - name: 使った量を表示する
         if: ${{ !cancelled() }}
         run: |

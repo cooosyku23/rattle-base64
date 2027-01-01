@@ -1,1 +1,10 @@
--- 実装の途中。参照仕様は、まだ無い。
+-- S2（見通しの確認）の縮小版の参照仕様。符号化だけを書く。
+from RattleGenerated.Prelude use List, [], cond, eqb, ltb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
+
+-- 6ビット値（0〜63）に対応する、アルファベットの文字のバイト。
+abbrev pub char_of : ℕ → ℕ
+char_of v = cond (ltb v 26) (v + 65) (cond (ltb v 52) (v + 71) (cond (ltb v 62) (v - 4) (cond (eqb v 62) 43 47)))
+
+-- 1バイトを `xx==` の4バイトにする。
+abbrev pub encode1 : ℕ → List ℕ
+encode1 b = [ char_of (b / 4), char_of ((b % 4) * 16), 61, 61 ]

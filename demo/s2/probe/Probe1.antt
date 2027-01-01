@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Probe ⦃this_target : ThisTarget⦄ where
+
+use Rattle.base64.crate.needs as needs
+
+-- 存在しない欄を書いて、各関数の証明の名前の一覧を表示させる。
+pub decode1 {𝓁} : needs.decode1-needs {𝓁}
+decode1 = record { zzz = tt }
+
+pub from_char {𝓁} : needs.from_char-needs {𝓁}
+from_char = record { zzz = tt }
+
+pub to_char {𝓁} : needs.to_char-needs {𝓁}
+to_char = record { zzz = tt }
+
+pub encode1 {𝓁} : needs.encode1-needs {𝓁}
+encode1 = record { zzz = tt }

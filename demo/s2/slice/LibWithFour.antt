@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Four
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.base64.crate.proofs.Four use four
+
+pub ruleset default_tactic = (with_elements, four)

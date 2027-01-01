@@ -1,0 +1,15 @@
+
+#[test]
+fn rfc_example() {
+    let e = encode1(102);
+    assert!(e[0] == 90);
+    assert!(e[1] == 103);
+    match decode1(90, 103, 61, 61) {
+        Some(v) => assert!(v == 102),
+        None => assert!(false),
+    }
+    match decode1(90, 104, 61, 61) {
+        Some(_v) => assert!(false),
+        None => {}
+    }
+}
