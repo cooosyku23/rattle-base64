@@ -44,6 +44,13 @@ jobs:
           changes="$(git status --porcelain --ignored)"
           echo "git status --porcelain --ignored: '${changes}'"
           [ -z "$changes" ]
+          # 作業領域と、そこで動かした Bazel のサーバーが残っていないこと。
+          left="$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'verify-demo.*')"
+          echo "残っている作業領域: '${left}'"
+          [ -z "$left" ]
+          servers="$(pgrep -af 'verify-demo\.' || true)"
+          echo "残っている Bazel のサーバー: '${servers}'"
+          [ -z "$servers" ]
 
       # スクリプトが途中で失敗しても、作業ツリーを変えないこと。
       - name: 失敗したときも、作業ツリーが変わらないこと
@@ -71,52 +78,6 @@ jobs:
           grep -c '^+[^+]' "$RUNNER_TEMP/other/other.patch"
           expect_failure other-patch env VERIFY_DEMO_PATCH="$RUNNER_TEMP/other/other.patch" demo/verify-demo.sh
           grep -q '^失敗: \[手順3\] ビルドB' "$RUNNER_TEMP/failure-other-patch.log"
-
-      # 実装中の試し（後で取り除く）。canonical の証明の中の「余りビットが 0」の導き方を替えた写しを、
-      # パッチ前とパッチ後でビルドして、表示を比べる。
-      - name: 表示の試し
-        if: ${{ !cancelled() }}
-        run: |
-          set +e
-          repo="$PWD"
-          work="$RUNNER_TEMP/trial"
-          summary=()
-          reset() {
-            rm -rf "$work"; mkdir -p "$work"
-            git archive HEAD | tar -x -C "$work"
-          }
-          build() {
-            name=$1
-            log="$RUNNER_TEMP/trial-$name.log"
-            status=0
-            (cd "$work" && bazel build --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no --jobs=1 //:base64) > "$log" 2>&1 || status=$?
-            echo "======== $name ========"
-            awk '/^error/ { on = 1 } /^Target |^Use --verbose_failures|^INFO/ { on = 0 } on' "$log" | cut -c1-1500
-            summary+=("$name: 終了コード=$status error=$(grep -c '^error' "$log") ERROR=$(grep -c '^ERROR' "$log")")
-          }
-          try() {
-            name=$1
-            tactic=$2
-            reset
-            python3 - "$work/proofs/Canonical.antt" "$tactic" <<'PY'
-          import sys
-          path, tactic = sys.argv[1], sys.argv[2]
-          text = open(path, encoding="utf-8").read()
-          old = "≡ 0 = grind auto in\n"
-          assert text.count(old) == 1, text.count(old)
-          open(path, "w", encoding="utf-8").write(text.replace(old, "≡ 0 = " + tactic + " in\n"))
-          PY
-            grep -n '≡ 0 = ' "$work/proofs/Canonical.antt"
-            build "$name"
-            (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch")
-            build "$name-patched"
-          }
-          try omega 'omega'
-          try named 'grind_qf only (known.is_canonical.is, way.if-is_canonical.is)'
-          try records 'grind_qf only (known, way)'
-          echo "======== まとめ ========"
-          printf '%s\n' "${summary[@]}"
-          exit 0
 
       - name: 使った量を表示する
         if: ${{ !cancelled() }}
