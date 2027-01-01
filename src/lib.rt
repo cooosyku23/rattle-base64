@@ -89,7 +89,6 @@ fn encoded_len(n: usize) -> usize
 /// バイト列を Base64 にする。
 #[total]
 pub fn encode(x: &[u8]) -> Vec<u8>
-    requires { specs.encoded_length (length x.now) < 2 ^ 64 }
     ensures spec { result ≡ specs.encode x.now }
     ensures size { length result ≡ specs.encoded_length (length x.now) }
 {
@@ -333,7 +332,6 @@ pub fn decode(s: &[u8]) -> Option<Vec<u8>>
 /// T1：符号化したものを復号すると、元に戻る。
 #[total]
 fn round_trip(x: &[u8]) -> Option<Vec<u8>>
-    requires { specs.encoded_length (length x.now) < 2 ^ 64 }
     ensures { result ≡ Some x.now }
 {
     let text = encode(x);
@@ -341,7 +339,7 @@ fn round_trip(x: &[u8]) -> Option<Vec<u8>>
 }
 
 // T2-ONLY-BEGIN
-/// T2：復号できたものを符号化すると、元の入力になる。encode の requires は、decode の契約と長さの補題から導く。
+/// T2：復号できたものを符号化すると、元の入力になる。
 #[total]
 fn encodes_back(s: &[u8]) -> bool
     ensures { result ≡ true }

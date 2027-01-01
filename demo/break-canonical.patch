@@ -1,6 +1,6 @@
 --- a/src/lib.rt
 +++ b/src/lib.rt
-@@ -321,3 +321,3 @@
+@@ -320,3 +320,3 @@
      let spare = tail.0;
 -    let is_canonical = spare == 0;
 +    let is_canonical = true;

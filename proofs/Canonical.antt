@@ -2,10 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Canonical {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.base64.crate.needs {𝓁} use decode-returns-clause-canonical-goal, encodes_back-returns-goal
--- ENCODE-REQUIRES-BEGIN（encode の requires を除いて試すときは、END までを取り除く）
-from Rattle.base64.crate.needs {𝓁} use encodes_back-encode-text-requires-goal
--- ENCODE-REQUIRES-END
-from Rattle.base64.crate.proofs.Spec use canonical-done, encode-length
+from Rattle.base64.crate.proofs.Spec use canonical-done
 from Rattle.base64.specs use encode as spec_encode
 from Rattle.core.specs.Lemmas.Auto use auto, with_lists
 from Prim.Native.Nat use suc, zero
@@ -51,20 +48,6 @@ decode-returns-clause-canonical known decoded got =
             (known.last_block-read_last.ensures.sound known.in-Some-read_last.field-0 known.in-Some-read_last.is zero)
       | inr way ↦ absurd (cc only (got, way.value-is))
     ]
-
--- ENCODE-REQUIRES-BEGIN
--- T2 を確かめる関数の中で encode を呼ぶときの、encode の requires（docs/SPEC.md の3.3節の順）。
--- decode の canonical から encode x ≡ s、長さの補題から 4⌈|x|/3⌉ ≡ |s|、スライスの長さの範囲から |s| < 2 ^ 64。
-pub encodes_back-encode-text-requires : encodes_back-encode-text-requires-goal
-encodes_back-encode-text-requires known =
-    let back : spec_encode known.in-Some.field-0 ≡ known.args.s.now =
-      known.decode.ensures.canonical known.in-Some.field-0 known.in-Some.is in
-    let long : length known.args.s.now ≡ 4 * ((length known.as_slice.result.now + 2) / 3) =
-      ap (λ (v : List ℕ). length v) (sym back)
-      ∙ encode-length known.in-Some.field-0
-      ∙ ap (λ (v : List ℕ). 4 * ((length v + 2) / 3)) (sym known.as_slice.ensures.value) in
-    omega only (long, known.ranges.s-length, known.wide_words.address_space)
--- ENCODE-REQUIRES-END
 
 -- T2 を確かめる関数。decode が Some を返したら、その中身を encode したものは入力に等しい。
 pub encodes_back-returns : encodes_back-returns-goal
