@@ -5,7 +5,7 @@
 - Rattleについての記述は、https://github.com/anthropics/rattle のコミット`3237c1496bb7566637d2bacf51c67d8c984d4e56`（2026-12-17）の原文を読んで確かめたものです。読んだ範囲は次のとおりです。
   - 全文：`skills/rattle/SKILL.md`、`skills/rattle/references/large.md`、`rattle/docs/GUIDE.md`、`rattle/tests/runner/README.md`、`rattle/tests/outside/`の設定ファイル
   - 一部：`README.md`、`skills/rattle/references/errors.md`、`rattle/README.md`、`rattle/docs/REFERENCE.md`、`rattle/compiler/proving/`の`derivation/README.md`と`proof-terms/README.md`、`rattle/bazel/`の`rules.bzl`・`proofs.bzl`・`dev.bzl`、`rattle/library/alloc/src/vec.rt`、`rattle/examples/zlib/`（`round_trip`）
-- Rattleのビルド・証明・テストは、まだ一度も実行していません。「推論」「未確認」と書いたものは、9節に従って実機で確かめます。
+- 2027-01-01に、小さな関数を使ってGitHub Actionsで試しました（[1回目](https://github.com/cooosyku23/rattle-base64/actions/runs/53076931043)、[2回目](https://github.com/cooosyku23/rattle-base64/actions/runs/53078041604)。1回目の不合格は、CIに書いた判定の誤りによる）。確かめたことは、9節に「実測」と書きます。Base64のコードは、まだありません。「推論」「未確認」と書いたものは、9節に従って実機で確かめます。
 - 原文や実機の結果と食い違ったら、そちらを優先してください。
 
 ## 1. 目的
@@ -265,7 +265,7 @@ README.md
     - `mikamika06/rattleup`：付属の`rattle-run`は、テストの証明と、複数のクレートに対応していない。Bazelで使うには追加の準備が要る。
     - `rattle-tools/setup-rattle`：利用者側のリポジトリでそのまま使えるが、スワップの追加がなく、Bazelの証明結果のキャッシュは利用者に任せている。
     - `rattle-foundation/setup-rattle`：Anthropicのものではなく、派生版のコンパイラを入れる。
-  - 以上は各リポジトリのREADMEとactionの定義を読んで確かめたもので、実行はしていない。
+  - 以上は各リポジトリのREADMEとactionの定義を読んで確かめたもの。実行したのは`CS21B043/setup-rattle`だけ（9節10）。
 - CIを起動する条件は、CIを作る前に決める。
 
 ## 8. READMEの構成
@@ -279,7 +279,7 @@ README.md
    - `jowharshamshiri/basilisk`：値ごとに書き方が1通りであることを証明したと書いている。
 
 ## 9. 実装の前に確かめること
-「原文」は0節の資料で確かめたこと、「実機」は、CIで動かして確かめる残りの項目です。
+「原文」は0節の資料で確かめたこと、「実測」はCIで動かして確かめたこと、「実機」は、これからCIで動かして確かめる項目です。
 
 1. **契約と補題の書き方**
    - 原文
@@ -298,32 +298,34 @@ README.md
    - 実機：`encode`の`requires`を無くせるか。無くせるなら、T1を「すべてのバイト列」について無条件で言えるので、無くすかどうかを決める。
 3. **ファイル名とルール名**
    - 原文：`load("@rattle//bazel:rules.bzl", "rattle_library")`、`rattle_library(name = …, deps = ["@rattle//library/std"])`、`rattle_test(name = …, crate = …)`、`proved = False`、`#![targets("x86_64-linux")]`、`specs/Lib.antt`、`specs/ForTests.antt`。Bazelの版は9.3.1。`proofs/`と`lemmas/`には`.antt`ファイルしか置けない。
-   - 実機：外部のリポジトリから`rattle_test`が使えるか。
+   - 実測：外部のリポジトリから`rattle_library`と`rattle_test`を使えた。`MODULE.bazel`でのRattleの指定は`bazel_dep(name = "rattle")`だけで、場所は9節11の方法で渡した。
 4. **動く環境**
    - 原文
      - AVX2のあるx86-64 Linuxだけに対応する。メモリ16GiB、ディスク約10GB、gcc、Bazeliskが要る。
      - 標準ライブラリの最初の検査に、12コアで約5分かかる。
-   - 実機：4コア・メモリ16GBのGitHub Actionsのランナーで、時間とメモリが足りるか。
+   - 実測：GitHub Actionsの`ubuntu-24.04`ランナー（4コア、メモリ15GiB、スワップは7.2節のactionが16GiB足して18GiB）で、キャッシュのない最初のビルドは、8分46秒と12分5秒だった（2回）。その後のテストは9秒と12秒だった。写しのビルドは、同じ実行の中で作ったキャッシュが効いて、7秒と11秒だった。メモリの最大使用量と、前の実行で保存したキャッシュを使ったときの時間は測っていない。
+   - 実機：Base64本体の証明でも、時間とメモリが足りるか。
 5. **コマンド**
    - 原文
      - `bazel build //パッケージ:名前`：証明とコンパイル。テストの関数の証明も含む。
      - `bazel test //パッケージ:テスト名`：`#[test]`の実行。
      - `bazel run //パッケージ:名前.dev -- --only 接頭辞`：変えた部分だけの検査。最終的な判定は出さない。
-   - 実機：CIでの実際のコマンドと所要時間。
+   - 実測：`bazel build --override_module=rattle="$RATTLE_WORKSPACE" //パッケージ`と、同じ指定を付けた`bazel test`が動いた。
 6. **同梱スキル**：`skills/rattle`は読んだ。証明を書く前に、`skills/antt/SKILL.md`と`skills/rattle/references/lemmas.md`も読む。
 7. **ビルドAとBの分け方**：6.2節の方法に決めた。
    - 実機：T2の節と証明を取り除いた写しが、ビルドAとして通るか。
 8. **落ちた証明の見分け方**
    - 原文：ビルドは、解けなかった証明を、名前と、使える事実を付けて1つずつ表示する。`grep -E '^error|^    goal'`で抜き出せる。名前を付けた`ensures`の証明の名前は`returns-clause-節名`の形で（節名が`value`のときと、名前のない最初の`ensures`は`returns`）、分岐の中では、間に分岐の名前が入る。
+   - 実測：契約の2つの節のうち1つを誤りにすると、`goal returns-clause-節名, line 行番号 : …`の形で、誤った節だけが表示された。行番号は、節ではなく本体の式の行だった。反例の値（`known.args.x`が`8`）も表示された。関数の名前は`goal`の行にはなく、その前の`error:`の行に出る。ビルドの終了コードは1。
    - 実機：T2の証明の実際の名前。また、失敗があっても、ほかの証明を最後まで検査するか（読んだ範囲に、はっきりした記載はなかった）。
 9. **判定の置き方**（実機）：4.3節の2つの置き方それぞれで、パッチを当てた後も6.3節の表の確かめ方を満たせるか。
-10. **CIの土台**（実機）：7.2節のactionとコンパイラが、このリポジトリで動くか。正しい証明が通ることと、誤った契約が落ちることの両方を、小さな関数で確かめる。ほかの実機の項目より先に行う。
+10. **CIの土台**（実測）：7.2節のactionとコンパイラは、このリポジトリで動いた。小さな関数で、正しい証明とテストが通ることと、誤った契約だけが「落ちた証明」として表示されることを確かめた（`ci-trial/`）。
 11. **作業領域に写しても、Rattleを参照できるか**
     - 原文
       - `rattle/tests/outside`の`MODULE.bazel`は、Rattleの場所を相対パスで書いている。
       - 7.2節のactionは、Rattleの場所を環境変数`RATTLE_WORKSPACE`に入れる。actionのREADMEは、`MODULE.bazel`に`bazel_dep(name = "rattle")`だけを書き、`--override_module=rattle="$RATTLE_WORKSPACE"`で場所を渡す例を示している。
-    - 場所を絶対パスで渡すこの方法を採る。写した先でも同じ場所を指すはず（推論）。
-    - 実機：作業領域の写しでビルドできるか。
+    - 場所を絶対パスで渡すこの方法を採る。
+    - 実測：一時フォルダへ写しても、この方法でビルドできた（中身が同じなので、証明の結果はキャッシュから取られた）。
 
 ## 10. 完了条件
 - T1〜T5が、公開APIの契約として証明されている（4.1節の、長さの補題と、公開関数どうしを組み合わせて確かめる関数を含む）。
