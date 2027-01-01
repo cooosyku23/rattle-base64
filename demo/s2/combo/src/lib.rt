@@ -1,0 +1,144 @@
+#![targets("x86_64-linux")]
+
+//! S2（見通しの確認）の縮小版。1バイトを `xx==` の4バイトにする符号化と、その復号。
+//! デモの仕組み（docs/SPEC.md の6節）を確かめるためのもので、後で本体に置き換える。
+
+/// 6ビット値を、アルファベットの文字にする。
+#[total]
+fn to_char(v: u8) -> u8
+    requires { v < 64 }
+    ensures { result ≡ specs.char_of v }
+{
+    if v < 26 {
+        return v + 65;
+    }
+    if v < 52 {
+        return v + 71;
+    }
+    if v < 62 {
+        return v - 4;
+    }
+    if v == 62 {
+        return 43;
+    }
+    47
+}
+
+/// 文字を6ビット値に戻す。アルファベットにない文字は 255 にする。
+#[total]
+fn from_char(c: u8) -> u8
+    ensures valid { (v : ℕ) → v < 64 → c ≡ specs.char_of v → result ≡ v }
+    ensures exact { result < 64 → specs.char_of result ≡ c }
+{
+    if c < 43 {
+        return 255;
+    }
+    if c == 43 {
+        return 62;
+    }
+    if c < 47 {
+        return 255;
+    }
+    if c == 47 {
+        return 63;
+    }
+    if c < 58 {
+        return c + 4;
+    }
+    if c < 65 {
+        return 255;
+    }
+    if c < 91 {
+        return c - 65;
+    }
+    if c < 97 {
+        return 255;
+    }
+    if c < 123 {
+        return c - 71;
+    }
+    255
+}
+
+#[total]
+pub fn encode1(b: u8) -> [u8; 4]
+    ensures { result ≡ specs.encode1 b }
+{
+    let c0 = to_char(b / 4);
+    let c1 = to_char((b % 4) * 16);
+    [c0, c1, 61, 61]
+}
+
+#[total]
+pub fn decode1(x0: u8, x1: u8, x2: u8, x3: u8) -> Option<u8>
+    ensures round_trip { (b : ℕ) → b < 256 → [ x0, x1, x2, x3 ] ≡ specs.encode1 b → result ≡ Some b }
+    // T2-ONLY-BEGIN
+    ensures canonical { (b : ℕ) → result ≡ Some b → specs.encode1 b ≡ [ x0, x1, x2, x3 ] }
+    // T2-ONLY-END
+    ensures size { (b : ℕ) → result ≡ Some b → b < 256 }
+{
+    if x2 != 61 {
+        return None;
+    }
+    if x3 != 61 {
+        return None;
+    }
+    let c0 = from_char(x0);
+    if c0 >= 64 {
+        return None;
+    }
+    let c1 = from_char(x1);
+    if c1 >= 64 {
+        return None;
+    }
+    let is_canonical = c1 % 16 == 0;
+    if is_canonical {
+        let high = c0 * 4;
+        let low = c1 / 16;
+        Some(high + low)
+    } else {
+        None
+    }
+}
+
+/// encode1 と decode1 を実際に呼んで、T1 がつながることを確かめる（docs/SPEC.md の4.1節）。
+#[total]
+pub fn check_round_trip(b: u8) -> Option<u8>
+    ensures { result ≡ Some b }
+{
+    let e = encode1(b);
+    let e0 = e[0];
+    let e1 = e[1];
+    let e2 = e[2];
+    let e3 = e[3];
+    let back = decode1(e0, e1, e2, e3);
+    back
+}
+
+// T2-ONLY-BEGIN
+/// encode1 と decode1 を実際に呼んで、T2 がつながることを確かめる。
+#[total]
+pub fn check_canonical(x0: u8, x1: u8, x2: u8, x3: u8) -> bool
+    ensures { result ≡ true }
+{
+    match decode1(x0, x1, x2, x3) {
+        Some(b) => {
+            let e = encode1(b);
+            if e[0] != x0 {
+                return false;
+            }
+            if e[1] != x1 {
+                return false;
+            }
+            if e[2] != x2 {
+                return false;
+            }
+            if e[3] != x3 {
+                return false;
+            }
+            true
+        }
+        None => true,
+    }
+}
+// T2-ONLY-END

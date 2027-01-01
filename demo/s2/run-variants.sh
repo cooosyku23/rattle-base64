@@ -147,8 +147,18 @@ use_variant helper; break_helper;            run helper-patched
 use_variant helper; build_a;                 run helper-build-a
 use_variant helper; build_a; break_helper;   run helper-build-a-patched
 
+# ---- 公開関数どうしを組み合わせて確かめる関数（SPEC 4.1）が、パッチの影響を受けないか
+use_variant combo;                           run combo
+use_variant combo; break_canonical;          run combo-patched
+use_variant combo; build_a;                  run combo-build-a
+use_variant combo; build_a; break_canonical; run combo-build-a-patched
+
 # ---- 本体の参考: 表、スライス、ビット演算
 use_variant table;                           run table
+use_variant table
+cp "$s2/table/TablesMixed.antt" "$work/proofs/Tables.antt"
+replace proofs/Lib.antt "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic" "pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic"
+                                             run table-mixed
 use_variant table
 rm "$work/proofs/Tables.antt"
 replace proofs/Lib.antt "pub mod Tables

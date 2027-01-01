@@ -39,15 +39,16 @@ decode_exact_all = of_all_below 256 (λ c. leb 64 (get_or DECODE-value c 0) || e
 
 pub to_char-returns : to_char-returns-goal
 to_char-returns known =
-    let found = read ENCODE-value _ _ known.element-value.is in
+    let found = read ENCODE-value known.i.result known.element-value.value known.element-value.is in
     grind (found, encode_all known.args.v known.requires)
 
 pub from_char-returns-clause-valid : from_char-returns-clause-valid-goal
 from_char-returns-clause-valid known v small same =
-    let found = read DECODE-value _ _ known.element-value.is in
+    let found = read DECODE-value known.i.result known.element-value.value known.element-value.is in
     grind (found, decode_valid_all v small)
 
 pub from_char-returns-clause-exact : from_char-returns-clause-exact-goal
 from_char-returns-clause-exact known small =
-    let found = read DECODE-value _ _ known.element-value.is in
-    grind (found, decode_exact_all)
+    let found = read DECODE-value known.i.result known.element-value.value known.element-value.is in
+    let below : known.i.result < 256 = omega only (known.i.is, known.ranges.c) in
+    grind (found, decode_exact_all known.i.result below)
