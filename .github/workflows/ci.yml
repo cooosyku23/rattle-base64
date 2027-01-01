@@ -1,6 +1,6 @@
 # 証明・コンパイル・テストを行う CI（docs/SPEC.md の7.2節）。
 # ブランチへの push で動く。マージは行わない。
-# いまは実装の途中で、その時点でできているものだけを検査する。
+# demo/verify-demo.sh を実行する。
 name: ci
 
 on:
@@ -34,119 +34,86 @@ jobs:
         with:
           commit: 3237c1496bb7566637d2bacf51c67d8c984d4e56
 
-      # ビルドB（リポジトリのソースそのもの）。証明とコンパイル。テストの関数の証明も含む。
-      # このステップをジョブの合否にする。
-      - name: 証明とコンパイル
+      # デモの検証（docs/SPEC.md の6.5節）。正常な状態の証明と通常テスト、パッチで落ちる証明、反例テストを、
+      # すべてこのスクリプトで確かめる。
+      - name: デモの検証（demo/verify-demo.sh）
+        run: demo/verify-demo.sh
+
+      - name: 検証の後も、作業ツリーが変わっていないこと
         run: |
-          # 落ちた証明を「どの関数のどの証明か」の形で取り出す。引数は、ログと、ソースのあるフォルダ。
-          refused() {
-            awk '
-              /^error: `[^`]+` has goals/ { fn = $0; sub(/^error: `/, "", fn); sub(/`.*/, "", fn); next }
-              /^error/ { fn = "" }
-              /^ +goal / { goal = $2; sub(/,$/, "", goal); print "goal", fn, goal }
-              /^ +--> [^ ]+\.antt:[0-9]+/ { print "antt", $2 }
-            ' "$1" | while read -r kind first second; do
-              if [ "$kind" = goal ]; then
-                echo "関数 $first の $second"
-              else
-                file=${first%%:*}
-                line=${first#*:}
-                line=${line%%:*}
-                echo "$file の $(head -n "$line" "$2/$file" | grep -oE '^ {0,2}pub [^ ]+' | tail -n 1 | sed 's/^ *pub //')（$first）"
-              fi
-            done
+          changes="$(git status --porcelain --ignored)"
+          echo "git status --porcelain --ignored: '${changes}'"
+          [ -z "$changes" ]
+
+      # スクリプトが途中で失敗しても、作業ツリーを変えないこと。
+      - name: 失敗したときも、作業ツリーが変わらないこと
+        run: |
+          expect_failure() {
+            name=$1
+            shift
+            status=0
+            "$@" > "$RUNNER_TEMP/failure-$name.log" 2>&1 || status=$?
+            echo "======== $name ========"
+            tail -n 25 "$RUNNER_TEMP/failure-$name.log"
+            echo "[$name] 終了コード: $status"
+            changes="$(git status --porcelain --ignored)"
+            echo "[$name] git status --porcelain --ignored: '${changes}'"
+            if [ "$status" = 0 ]; then echo "[$name] 失敗するはずが、成功した"; return 1; fi
+            if [ -n "$changes" ]; then echo "[$name] 作業ツリーが変わった"; return 1; fi
           }
-          status=0
-          start=$SECONDS
-          bazel build --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no //:base64 > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
-          echo "::group::ログ全体"
-          cat "$RUNNER_TEMP/build.log"
-          echo "::endgroup::"
-          echo "終了コード: $status"
-          echo "秒数: $((SECONDS - start))"
-          echo "Rattle の error: の行数: $(grep -c '^error' "$RUNNER_TEMP/build.log")"
-          echo "Bazel の ERROR: の行数: $(grep -c '^ERROR' "$RUNNER_TEMP/build.log")"
-          refused "$RUNNER_TEMP/build.log" "$PWD" | sed 's/^/落ちた証明: /'
-          free -h
-          exit "$status"
+          # (1) Rattle の場所が誤っている。
+          expect_failure no-rattle env RATTLE_WORKSPACE="$RUNNER_TEMP/no-such-folder" demo/verify-demo.sh
+          # (2) 手順3の期待を外す。別の場所（encode の2つ目の6ビット値の引数）を変えるパッチを渡す。
+          mkdir -p "$RUNNER_TEMP/other/a/src" "$RUNNER_TEMP/other/b/src"
+          cp src/lib.rt "$RUNNER_TEMP/other/a/src/lib.rt"
+          sed 's/to_char(sextet1(b0, b1))/to_char(sextet1(b1, b0))/' src/lib.rt > "$RUNNER_TEMP/other/b/src/lib.rt"
+          (cd "$RUNNER_TEMP/other" && diff -U1 a/src/lib.rt b/src/lib.rt > other.patch) || true
+          grep -c '^+[^+]' "$RUNNER_TEMP/other/other.patch"
+          expect_failure other-patch env VERIFY_DEMO_PATCH="$RUNNER_TEMP/other/other.patch" demo/verify-demo.sh
+          grep -q '^失敗: \[手順3\] ビルドB' "$RUNNER_TEMP/failure-other-patch.log"
 
-      - name: テスト
-        if: ${{ !cancelled() }}
-        run: |
-          status=0
-          bazel test --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no --test_output=all //:base64_test > "$RUNNER_TEMP/proved-test.log" 2>&1 || status=$?
-          grep -E '^(ok|FAILED|failed|FAIL|ABORTED|TIMEOUT|[0-9]+ passed)|base64::|^error|^ERROR' "$RUNNER_TEMP/proved-test.log" || echo "(該当する行なし)"
-          echo "終了コード: $status"
-          exit "$status"
-
-      # 変形版。写しを作って、ビルドA、パッチ後のビルドB、パッチ後のビルドA、encode の requires を除いた版をビルドする。
-      # 結果を表示するだけで、合否にはしない。S7 で demo/verify-demo.sh に置き換える。
-      - name: 変形版
+      # 実装中の試し（後で取り除く）。canonical の証明の中の「余りビットが 0」の導き方を替えた写しを、
+      # パッチ前とパッチ後でビルドして、表示を比べる。
+      - name: 表示の試し
         if: ${{ !cancelled() }}
         run: |
           set +e
           repo="$PWD"
-          work="$RUNNER_TEMP/variant"
+          work="$RUNNER_TEMP/trial"
           summary=()
           reset() {
-            rm -rf "$work"
-            mkdir -p "$work"
+            rm -rf "$work"; mkdir -p "$work"
             git archive HEAD | tar -x -C "$work"
           }
-          # 落ちた証明を「どの関数のどの証明か」の形で取り出す。引数は、ログと、ソースのあるフォルダ。
-          refused() {
-            awk '
-              /^error: `[^`]+` has goals/ { fn = $0; sub(/^error: `/, "", fn); sub(/`.*/, "", fn); next }
-              /^error/ { fn = "" }
-              /^ +goal / { goal = $2; sub(/,$/, "", goal); print "goal", fn, goal }
-              /^ +--> [^ ]+\.antt:[0-9]+/ { print "antt", $2 }
-            ' "$1" | while read -r kind first second; do
-              if [ "$kind" = goal ]; then
-                echo "関数 $first の $second"
-              else
-                file=${first%%:*}
-                line=${first#*:}
-                line=${line%%:*}
-                echo "$file の $(head -n "$line" "$2/$file" | grep -oE '^ {0,2}pub [^ ]+' | tail -n 1 | sed 's/^ *pub //')（$first）"
-              fi
-            done
-          }
-          run() {
+          build() {
             name=$1
-            log="$RUNNER_TEMP/variant-$name.log"
+            log="$RUNNER_TEMP/trial-$name.log"
             status=0
-            start=$SECONDS
-            (cd "$work" && bazel build --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no //:base64) > "$log" 2>&1 || status=$?
-            echo "======== 変形版 $name ========"
-            echo "::group::ログ全体（$name）"
-            cat "$log"
-            echo "::endgroup::"
-            errors=$(grep -c '^error' "$log")
-            bazel_errors=$(grep -c '^ERROR' "$log")
-            echo "[$name] 終了コード: $status"
-            echo "[$name] Rattle の error: の行数: $errors"
-            echo "[$name] Bazel の ERROR: の行数: $bazel_errors"
-            echo "[$name] 秒数: $((SECONDS - start))"
-            refused "$log" "$work" | sed "s/^/[$name] 落ちた証明: /"
-            summary+=("$name: 終了コード=$status error=$errors ERROR=$bazel_errors 秒数=$((SECONDS - start))")
+            (cd "$work" && bazel build --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no --jobs=1 //:base64) > "$log" 2>&1 || status=$?
+            echo "======== $name ========"
+            awk '/^error/ { on = 1 } /^Target |^Use --verbose_failures|^INFO/ { on = 0 } on' "$log" | cut -c1-1500
+            summary+=("$name: 終了コード=$status error=$(grep -c '^error' "$log") ERROR=$(grep -c '^ERROR' "$log")")
           }
-          reset; bash "$repo/demo/make-build-a.sh" "$work"; run build-a
-          reset; (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch"); run patched-b
-          reset; bash "$repo/demo/make-build-a.sh" "$work"; (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch"); run patched-a
-          # encode の requires の行を除く（docs/SPEC.md の9節2）。その requires を手で証明している部分も除く。
-          reset
-          sed -i '/ENCODE-REQUIRES-BEGIN/,/ENCODE-REQUIRES-END/d' "$work/proofs/Canonical.antt"
-          python3 - "$work/src/lib.rt" <<'PY'
+          try() {
+            name=$1
+            tactic=$2
+            reset
+            python3 - "$work/proofs/Canonical.antt" "$tactic" <<'PY'
           import sys
-          path = sys.argv[1]
+          path, tactic = sys.argv[1], sys.argv[2]
           text = open(path, encoding="utf-8").read()
-          old = "    requires { specs.encoded_length (length x.now) < 2 ^ 64 }\n    ensures spec {"
-          if text.count(old) != 1:
-              print(f"取り除く対象が1か所ではない（{text.count(old)} か所）")
-              sys.exit(1)
-          open(path, "w", encoding="utf-8").write(text.replace(old, "    ensures spec {"))
+          old = "≡ 0 = grind auto in\n"
+          assert text.count(old) == 1, text.count(old)
+          open(path, "w", encoding="utf-8").write(text.replace(old, "≡ 0 = " + tactic + " in\n"))
           PY
-          run no-requires
+            grep -n '≡ 0 = ' "$work/proofs/Canonical.antt"
+            build "$name"
+            (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch")
+            build "$name-patched"
+          }
+          try omega 'omega'
+          try named 'grind_qf only (known.is_canonical.is, way.if-is_canonical.is)'
+          try records 'grind_qf only (known, way)'
           echo "======== まとめ ========"
           printf '%s\n' "${summary[@]}"
           exit 0
