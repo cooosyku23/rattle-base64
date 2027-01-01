@@ -1,0 +1,11 @@
+#![targets("x86_64-linux")]
+
+//! 実装の途中。いまは、CI の骨組みを確かめるための仮の関数だけを置いている。
+
+#[total]
+pub fn low_bits(x: u8) -> u8
+    ensures masked { result ≡ bit_and x 15 }
+    ensures bound { result < 16 }
+{
+    x & 15
+}
