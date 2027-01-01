@@ -3,11 +3,98 @@
 //! 厳密な Base64（RFC 4648 4節の標準アルファベット、パディング必須）のエンコーダとデコーダ。
 //! 仕様は docs/SPEC.md の3節。契約と証明は、まだ書いていない。
 
-/// バイト列を Base64 にする。（仮の実装。テストを先に書いたため、まだ空の列を返す。）
+/// パディングの文字 `=`。
+const PAD: u8 = 61;
+
+/// アルファベットの表（6ビット値 → 文字）。
+static ENCODE: [u8; 64] = [
+    65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102,
+    103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118,
+    119, 120, 121, 122, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 43, 47,
+];
+
+/// 6ビット値（0〜63）を、アルファベットの文字にする。
+#[total]
+fn to_char(v: u8) -> u8 {
+    let i = v as usize;
+    ENCODE[i]
+}
+
+/// 3バイトのブロックの、1つ目の6ビット値。
+#[total]
+fn sextet0(b0: u8) -> u8 {
+    b0 >> 2
+}
+
+/// 2つ目の6ビット値。
+#[total]
+fn sextet1(b0: u8, b1: u8) -> u8 {
+    ((b0 & 3) << 4) | (b1 >> 4)
+}
+
+/// 3つ目の6ビット値。
+#[total]
+fn sextet2(b1: u8, b2: u8) -> u8 {
+    ((b1 & 15) << 2) | (b2 >> 6)
+}
+
+/// 4つ目の6ビット値。
+#[total]
+fn sextet3(b2: u8) -> u8 {
+    b2 & 63
+}
+
+/// n バイトを符号化したときの長さ `4⌈n/3⌉`。
+#[total]
+fn encoded_len(n: usize) -> usize {
+    let blocks = n / 3;
+    if n % 3 == 0 {
+        blocks * 4
+    } else {
+        blocks * 4 + 4
+    }
+}
+
+/// バイト列を Base64 にする。
 #[total]
 pub fn encode(x: &[u8]) -> Vec<u8> {
-    let _n = x.len();
-    Vec::new()
+    let n = x.len();
+    let mut out = Vec::with_capacity(encoded_len(n));
+    let mut i = 0;
+    'blocks: while n - i >= 3 {
+        let b0 = x[i];
+        let b1 = x[i + 1];
+        let b2 = x[i + 2];
+        out.push(to_char(sextet0(b0)));
+        out.push(to_char(sextet1(b0, b1)));
+        out.push(to_char(sextet2(b1, b2)));
+        out.push(to_char(sextet3(b2)));
+        i += 3;
+    }
+    let rest = n - i;
+    if rest == 1 {
+        let b0 = x[i];
+        out.push(to_char(sextet0(b0)));
+        out.push(to_char(sextet1(b0, 0)));
+        out.push(PAD);
+        out.push(PAD);
+    } else if rest == 2 {
+        let b0 = x[i];
+        let b1 = x[i + 1];
+        out.push(to_char(sextet0(b0)));
+        out.push(to_char(sextet1(b0, b1)));
+        out.push(to_char(sextet2(b1, 0)));
+        out.push(PAD);
+    }
+    out
+}
+
+/// Base64 をバイト列に戻す。（仮の実装。テストを先に書いたため、まだ常に `None` を返す。）
+#[total]
+pub fn decode(s: &[u8]) -> Option<Vec<u8>> {
+    let _n = s.len();
+    None
 }
 
 // ---- テスト（docs/SPEC.md の7.1節）。期待値は RFC 4648 10節と、独立した道具（coreutils の base64）から書いた。
@@ -58,4 +145,100 @@ fn encode_edge_values() {
 fn encode_all_characters() {
     assert!(encodes_to(&ALL_SEXTETS, b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"));
     assert!(encodes_to(&ALL_SEXTETS, &ALL_CHARACTERS));
+}
+
+#[cfg(test)]
+fn decodes_to(s: &[u8], expected: &[u8]) -> bool {
+    match decode(s) {
+        Some(out) => out.as_slice() == expected,
+        None => false,
+    }
+}
+
+#[cfg(test)]
+fn rejects(s: &[u8]) -> bool {
+    match decode(s) {
+        Some(_out) => false,
+        None => true,
+    }
+}
+
+#[test]
+fn decode_rfc_examples() {
+    assert!(decodes_to(b"", b""));
+    assert!(decodes_to(b"Zg==", b"f"));
+    assert!(decodes_to(b"Zm8=", b"fo"));
+    assert!(decodes_to(b"Zm9v", b"foo"));
+    assert!(decodes_to(b"Zm9vYg==", b"foob"));
+    assert!(decodes_to(b"Zm9vYmE=", b"fooba"));
+    assert!(decodes_to(b"Zm9vYmFy", b"foobar"));
+}
+
+#[test]
+fn decode_edge_values() {
+    assert!(decodes_to(b"AAAA", &[0x00, 0x00, 0x00]));
+    assert!(decodes_to(b"++++", &[0xFB, 0xEF, 0xBE]));
+    assert!(decodes_to(b"////", &[0xFF, 0xFF, 0xFF]));
+}
+
+#[test]
+fn decode_all_characters() {
+    assert!(decodes_to(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", &ALL_SEXTETS));
+    assert!(decodes_to(&ALL_CHARACTERS, &ALL_SEXTETS));
+}
+
+// 長さが4の倍数でない。パディングがない。
+#[test]
+fn reject_length_not_multiple_of_four() {
+    assert!(rejects(b"Zg="));
+    assert!(rejects(b"Zg"));
+}
+
+// `xx==` の余りビットが0でない。
+#[test]
+fn reject_spare_bits_after_one_byte() {
+    assert!(rejects(b"Zh=="));
+}
+
+// `xxx=` の余りビットが0でない。
+#[test]
+fn reject_spare_bits_after_two_bytes() {
+    assert!(rejects(b"Zm9="));
+}
+
+// ブロックの途中に `=`。`=` の形が不正。
+#[test]
+fn reject_misplaced_padding() {
+    assert!(rejects(b"Zm=v"));
+    assert!(rejects(b"Z==="));
+    assert!(rejects(b"===="));
+}
+
+// 最後より前のブロックに `=`。
+#[test]
+fn reject_padding_before_last_block() {
+    assert!(rejects(b"Zg==Zm9v"));
+    assert!(rejects(b"Zg==Zg=="));
+}
+
+// URL-safe の文字。
+#[test]
+fn reject_url_safe_character() {
+    assert!(rejects(b"Zm9-"));
+}
+
+// 改行・空白・タブ。
+#[test]
+fn reject_separators() {
+    assert!(rejects(b"Zm9\n"));
+    assert!(rejects(b"Zm v"));
+    assert!(rejects(b"Zm\tv"));
+    assert!(rejects(b"Zm9v\n"));
+    assert!(rejects(b"Zm9v\nZm9v"));
+}
+
+// 無効の印と同じ値のバイト。
+#[test]
+fn reject_invalid_marker_bytes() {
+    assert!(rejects(&[0xFF, 0xFF, 0xFF, 0xFF]));
 }
