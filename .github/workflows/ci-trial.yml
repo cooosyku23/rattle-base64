@@ -50,7 +50,7 @@ jobs:
           # Bazel の終了コード1は、ビルドの失敗を表す。
           [ "$status" -eq 1 ]
           # 落ちた証明の名前をすべて取り出し、誤った節の1つだけであることを確かめる。
-          goals=$(sed -nE 's/^ +goal ([^ :]+).*/\1/p' "$log" | sort -u)
+          goals=$(sed -nE 's/^ +goal ([^ ,:]+).*/\1/p' "$log" | sort -u)
           echo "落ちた証明: $goals"
           [ "$goals" = "returns-clause-bound" ]
 
