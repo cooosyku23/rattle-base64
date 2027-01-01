@@ -1,0 +1,258 @@
+-- decode と push_first、T1 を確かめる関数 round_trip の目標への答え。
+-- T1 の向きの証明は、余りビットの判定については分岐の事実（if-is_canonical）だけを名指しする。
+from RattleGenerated.Prelude use ThisTarget
+mod Decode {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.base64.crate.needs {𝓁} use
+    decode-blocks-preserved-goal, decode-returns-clause-round_trip-goal, decode-returns-clause-size-goal,
+    decode-returns-in-None-2-clause-round_trip-goal, decode-returns-in-None-clause-round_trip-goal,
+    decode-returns-then-n-ne0-clause-round_trip-goal, push_first-returns-goal,
+    push_first-returns-then-count-eq2-goal, round_trip-returns-goal
+from Rattle.base64.crate.proofs.Spec use
+    bytes-of, canonical-step, encode-length, length-snoc3, round-trip-block, round-trip-last, size-done,
+    snoc2, snoc3
+from Rattle.base64.specs use Bytes, encode as spec_encode, padding
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- push_first
+
+pub push_first-returns-then-count-eq2 : push_first-returns-then-count-eq2-goal
+push_first-returns-then-count-eq2 known =
+    let pushed : known.args.out.new ≡ known.args.out.old ++ (known.args.b0 ∷ known.args.b1 ∷ []) =
+      known.end-out
+      ∙ known.push-2.ensures.value
+      ∙ ap (λ (t : List ℕ). t ++ [ known.args.b1 ]) known.push.ensures.value
+      ∙ snoc2 known.args.out.old known.args.b0 known.args.b1 in
+    pushed
+    ∙ ap (λ (k : ℕ). known.args.out.old ++ take k [ known.args.b0, known.args.b1, known.args.b2 ])
+        (sym known.if-count-eq2.is)
+
+pub push_first-returns : push_first-returns-goal
+push_first-returns known =
+    let least = known.requires.least in
+    let most = known.requires.most in
+    let not_one = known.if-count-eq1.is in
+    let not_two = known.if-count-eq2.is in
+    let three : known.args.count ≡ 3 = omega in
+    let pushed : known.args.out.new
+        ≡ known.args.out.old ++ (known.args.b0 ∷ known.args.b1 ∷ known.args.b2 ∷ []) =
+      known.push-3.ensures.value
+      ∙ ap (λ (t : List ℕ). t ++ [ known.args.b2 ]) known.push-2.ensures.value
+      ∙ ap (λ (t : List ℕ). (t ++ [ known.args.b1 ]) ++ [ known.args.b2 ]) known.push.ensures.value
+      ∙ snoc3 known.args.out.old known.args.b0 known.args.b1 known.args.b2 in
+    pushed
+    ∙ ap (λ (k : ℕ). known.args.out.old ++ take k [ known.args.b0, known.args.b1, known.args.b2 ]) (sym three)
+
+-- ---- decode、T1（符号化したものを復号すると、元に戻る）
+
+-- 長さが4の倍数でないとき。符号化したものの長さは4の倍数なので、符号化したものではない。
+pub decode-returns-then-n-ne0-clause-round_trip : decode-returns-then-n-ne0-clause-round_trip-goal
+decode-returns-then-n-ne0-clause-round_trip known x bytes same =
+    let n_is = known.len-n.ensures.value in
+    let odd = known.if-n-ne0.is in
+    let long : length known.args.s.now ≡ 4 * ((length x + 2) / 3) =
+      ap (λ (t : List ℕ). length t) same ∙ encode-length x in
+    absurd omega
+
+-- 途中のブロックで full_block が None を返したとき。符号化したものなら Some を返すはずなので、符号化したものではない。
+pub decode-returns-in-None-clause-round_trip : decode-returns-in-None-clause-round_trip-goal
+decode-returns-in-None-clause-round_trip known x bytes same =
+    let n_is = known.len-n.ensures.value in
+    let last_is = known.last.is in
+    let test = known.blocks-test.is in
+    let inside : known.blocks.i + 4 < length known.args.s.now = omega in
+    let found = round-trip-block known.args.s.now x known.blocks.out known.blocks.i
+        known.element-s.value known.element-s-2.value known.element-s-3.value known.element-s-4.value
+        (known.blocks.invariant.2 x bytes same)
+        known.element-s.is known.element-s-2.is known.element-s-3.is known.element-s-4.is inside in
+    absurd (cc only (
+      known.full_block-read.ensures.complete found.0 found.1 found.2 found.4 found.5 found.6
+        found.7 found.8 found.9 found.10,
+      known.in-None.is))
+
+-- ループの1回分。
+pub decode-blocks-preserved : decode-blocks-preserved-goal
+decode-blocks-preserved known =
+    let n_is = known.len-n.ensures.value in
+    let last_is = known.last.is in
+    let test = known.blocks-test.is in
+    let multiple = known.if-n-ne0.is in
+    let nonzero = known.if-n-eq0.is in
+    let quarter = known.blocks.invariant.1 in
+    let next = known.i.is in
+    let inside : known.blocks.i + 4 < length known.args.s.now = omega in
+    let whole : length known.blocks.out % 3 ≡ 0 = omega in
+    let pushed : known.borrow-push-3.new
+        ≡ ((known.blocks.out ++ [ known.in-Some.field-0.0 ]) ++ [ known.in-Some.field-0.1 ]) ++ [ known.in-Some.field-0.2 ] =
+      known.push-3.ensures.value
+      ∙ ap (λ (v : List ℕ). v ++ [ known.in-Some.field-0.2 ]) known.push-2.ensures.value
+      ∙ ap (λ (v : List ℕ). (v ++ [ known.in-Some.field-0.1 ]) ++ [ known.in-Some.field-0.2 ]) known.push.ensures.value in
+    let grown : length known.borrow-push-3.new ≡ length known.blocks.out + 3 =
+      ap (λ (v : List ℕ). length v) pushed
+      ∙ length-snoc3 known.blocks.out known.in-Some.field-0.0 known.in-Some.field-0.1 known.in-Some.field-0.2 in
+    (omega,
+      omega,
+      (λ x. λ bytes. λ same.
+        let found = round-trip-block known.args.s.now x known.blocks.out known.blocks.i
+            known.element-s.value known.element-s-2.value known.element-s-3.value known.element-s-4.value
+            (known.blocks.invariant.2 x bytes same)
+            known.element-s.is known.element-s-2.is known.element-s-3.is known.element-s-4.is inside in
+        let got : known.in-Some.field-0 ≡ (found.0, found.1, found.2) =
+          cc only (
+            known.full_block-read.ensures.complete found.0 found.1 found.2 found.4 found.5 found.6
+              found.7 found.8 found.9 found.10,
+            known.in-Some.is) in
+        (found.3,
+          found.11
+          ∙ ap (λ (u : ℕ × ℕ × ℕ). (((known.blocks.out ++ [ u.0 ]) ++ [ u.1 ]) ++ [ u.2 ]) ++ found.3) (sym got)
+          ∙ ap (λ (v : List ℕ). v ++ found.3) (sym pushed),
+          found.12,
+          ap (λ (k : ℕ). drop k known.args.s.now) next ∙ found.13))
+      -- T2-ONLY-BEGIN
+      , (ap (λ (v : List ℕ). spec_encode v)
+          (pushed ∙ snoc3 known.blocks.out known.in-Some.field-0.0 known.in-Some.field-0.1 known.in-Some.field-0.2)
+        ∙ canonical-step known.args.s.now known.blocks.out
+            (known.in-Some.field-0.0 ∷ known.in-Some.field-0.1 ∷ known.in-Some.field-0.2 ∷ []) known.blocks.i
+            known.element-s.value known.element-s-2.value known.element-s-3.value known.element-s-4.value
+            known.blocks.invariant.3 whole
+            known.element-s.is known.element-s-2.is known.element-s-3.is known.element-s-4.is
+            (known.full_block-read.ensures.sound known.in-Some.field-0 known.in-Some.is)
+        ∙ ap (λ (k : ℕ). take k known.args.s.now) (sym next))
+      -- T2-ONLY-END
+    )
+
+-- 最後のブロックで last_block が None を返したとき。
+pub decode-returns-in-None-2-clause-round_trip : decode-returns-in-None-2-clause-round_trip-goal
+decode-returns-in-None-2-clause-round_trip known x bytes same =
+    let n_is = known.len-n.ensures.value in
+    let last_is = known.last.is in
+    let multiple = known.if-n-ne0.is in
+    let nonzero = known.if-n-eq0.is in
+    let test = known.blocks-test.is in
+    let low = known.blocks.invariant.0 in
+    let quarter = known.blocks.invariant.1 in
+    let at_end : known.blocks.i ≡ known.last.result = omega in
+    let len : length known.args.s.now ≡ known.last.result + 4 = omega in
+    elim (round-trip-last known.args.s.now x known.blocks.out known.blocks.i known.last.result
+        known.element-s.value known.element-s-2.value known.element-s-3.value known.element-s-4.value
+        (known.blocks.invariant.2 x bytes same) at_end len
+        known.element-s.is known.element-s-2.is known.element-s-3.is known.element-s-4.is) [
+      | inl one ↦
+        absurd (cc only (
+          known.last_block-read_last.ensures.complete1 one.0 one.2 one.3 one.4 one.5 one.6,
+          known.in-None-read_last.is))
+      | inr longer ↦
+        elim longer [
+          | inl two ↦
+            absurd (cc only (
+              known.last_block-read_last.ensures.complete2 two.0 two.1 two.3 two.4 two.5 two.6 two.7 two.8,
+              known.in-None-read_last.is))
+          | inr three ↦
+            absurd (cc only (
+              known.last_block-read_last.ensures.complete3 three.0 three.1 three.2 three.4 three.5 three.6
+                three.7 three.8 three.9 three.10,
+              known.in-None-read_last.is))
+        ]
+    ]
+
+-- 最後の式。入力が x を符号化したものなら、余りビットは 0 で、出したバイトは x になる。
+-- 余りビットの判定については、分岐の事実（way.if-is_canonical）だけを使う。
+pub decode-returns-clause-round_trip : decode-returns-clause-round_trip-goal
+decode-returns-clause-round_trip known x bytes same =
+    let n_is = known.len-n.ensures.value in
+    let last_is = known.last.is in
+    let multiple = known.if-n-ne0.is in
+    let nonzero = known.if-n-eq0.is in
+    let test = known.blocks-test.is in
+    let low = known.blocks.invariant.0 in
+    let quarter = known.blocks.invariant.1 in
+    let at_end : known.blocks.i ≡ known.last.result = omega in
+    let len : length known.args.s.now ≡ known.last.result + 4 = omega in
+    let tail : (known.in-Some-read_last.field-0.0 ≡ 0)
+        × (x ≡ known.blocks.out ++ take known.in-Some-read_last.field-0.1 [ known.in-Some-read_last.field-0.2, known.in-Some-read_last.field-0.3, known.in-Some-read_last.field-0.4 ]) =
+      elim (round-trip-last known.args.s.now x known.blocks.out known.blocks.i known.last.result
+          known.element-s.value known.element-s-2.value known.element-s-3.value known.element-s-4.value
+          (known.blocks.invariant.2 x bytes same) at_end len
+          known.element-s.is known.element-s-2.is known.element-s-3.is known.element-s-4.is) [
+        | inl one ↦
+          let got : known.in-Some-read_last.field-0 ≡ (0, 1, one.0, 0, 0) =
+            cc only (
+              known.last_block-read_last.ensures.complete1 one.0 one.2 one.3 one.4 one.5 one.6,
+              known.in-Some-read_last.is) in
+          (ap (λ (u : ℕ × ℕ × ℕ × ℕ × ℕ). u.0) got,
+            one.1 ∙ ap (λ (u : ℕ × ℕ × ℕ × ℕ × ℕ). known.blocks.out ++ take u.1 [ u.2, u.3, u.4 ]) (sym got))
+        | inr longer ↦
+          elim longer [
+            | inl two ↦
+              let got : known.in-Some-read_last.field-0 ≡ (0, 2, two.0, two.1, 0) =
+                cc only (
+                  known.last_block-read_last.ensures.complete2 two.0 two.1 two.3 two.4 two.5 two.6 two.7
+                    two.8,
+                  known.in-Some-read_last.is) in
+              (ap (λ (u : ℕ × ℕ × ℕ × ℕ × ℕ). u.0) got,
+                two.2
+                ∙ ap (λ (u : ℕ × ℕ × ℕ × ℕ × ℕ). known.blocks.out ++ take u.1 [ u.2, u.3, u.4 ]) (sym got))
+            | inr three ↦
+              let got : known.in-Some-read_last.field-0 ≡ (0, 3, three.0, three.1, three.2) =
+                cc only (
+                  known.last_block-read_last.ensures.complete3 three.0 three.1 three.2 three.4 three.5
+                    three.6 three.7 three.8 three.9 three.10,
+                  known.in-Some-read_last.is) in
+              (ap (λ (u : ℕ × ℕ × ℕ × ℕ × ℕ). u.0) got,
+                three.3
+                ∙ ap (λ (u : ℕ × ℕ × ℕ × ℕ × ℕ). known.blocks.out ++ take u.1 [ u.2, u.3, u.4 ]) (sym got))
+          ]
+      ] in
+    let zero : known.in-Some-read_last.field-0.0 ≡ 0 = tail.0 in
+    elim known.if-is_canonical.branch [
+      | inl way ↦
+        way.value-is ∙ ap (λ (v : List ℕ). Some v) (way.push_first.ensures.value ∙ sym tail.1)
+      | inr way ↦ absurd (grind (auto, zero))
+    ]
+
+-- ---- decode、T5（出力の長さ）
+
+pub decode-returns-clause-size : decode-returns-clause-size-goal
+decode-returns-clause-size known decoded got =
+    let n_is = known.len-n.ensures.value in
+    let last_is = known.last.is in
+    let multiple = known.if-n-ne0.is in
+    let nonzero = known.if-n-eq0.is in
+    let test = known.blocks-test.is in
+    let low = known.blocks.invariant.0 in
+    let quarter = known.blocks.invariant.1 in
+    let at_end : known.blocks.i ≡ known.last.result = omega in
+    let len : length known.args.s.now ≡ known.last.result + 4 = omega in
+    let tail_length : length known.blocks.out * 4 ≡ known.last.result * 3 = omega in
+    elim known.if-is_canonical.branch [
+      | inl way ↦
+        let same : decoded ≡ way.borrow-push_first.new = cc only (got, way.value-is) in
+        let shape = known.last_block-read_last.ensures.shape known.in-Some-read_last.field-0 known.in-Some-read_last.is in
+        ap (λ (v : List ℕ). length v) same
+        ∙ size-done known.args.s.now known.blocks.out way.borrow-push_first.new known.last.result
+            known.in-Some-read_last.field-0.1 known.in-Some-read_last.field-0.2 known.in-Some-read_last.field-0.3 known.in-Some-read_last.field-0.4
+            known.element-s.value known.element-s-2.value known.element-s-3.value known.element-s-4.value
+            tail_length len
+            known.element-s.is known.element-s-2.is known.element-s-3.is known.element-s-4.is
+            way.push_first.ensures.value shape.0 shape.1 shape.2 shape.3
+      | inr way ↦ absurd (cc only (got, way.value-is))
+    ]
+
+-- ---- T1 を確かめる関数
+
+pub round_trip-returns : round_trip-returns-goal
+round_trip-returns known =
+    known.decode.ensures.round_trip known.args.x.now (bytes-of known.args.x.now known.ranges.x-items)
+      (known.as_slice.ensures.value ∙ known.encode-text.ensures.spec)

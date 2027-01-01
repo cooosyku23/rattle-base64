@@ -1,3 +1,66 @@
 -- T2-ONLY-FILE: T2（書き方が1通り）だけのための証明。ビルドAでは、このファイルごと取り除く。
 from RattleGenerated.Prelude use ThisTarget
 mod Canonical {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.base64.crate.needs {𝓁} use decode-returns-clause-canonical-goal, encodes_back-returns-goal
+from Rattle.base64.crate.proofs.Spec use canonical-done
+from Rattle.base64.specs use encode as spec_encode
+from Rattle.core.specs.Lemmas.Auto use auto, with_lists
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- decode の最後の式。Some を返すのは、余りビットが 0 のときだけ。
+-- そのとき、最後のブロックから出したバイトを符号化すると最後の4文字になり（last_block の sound）、
+-- それまでに出したバイトを符号化したものは、それより前の文字になっている（ループの不変条件）。
+-- 「余りビットが 0」は、判定の式（is_canonical の演算の手順）と分岐の事実から得る。
+pub decode-returns-clause-canonical : decode-returns-clause-canonical-goal
+decode-returns-clause-canonical known decoded got =
+    let n_is = known.len-n.ensures.value in
+    let last_is = known.last.is in
+    let multiple = known.if-n-ne0.is in
+    let nonzero = known.if-n-eq0.is in
+    let test = known.blocks-test.is in
+    let low = known.blocks.invariant.0 in
+    let quarter = known.blocks.invariant.1 in
+    let at_end : known.blocks.i ≡ known.last.result = omega in
+    let len : length known.args.s.now ≡ known.last.result + 4 = omega in
+    elim known.if-is_canonical.branch [
+      | inl way ↦
+        let zero : known.in-Some-read_last.field-0.0 ≡ 0 = grind auto in
+        let same : decoded ≡ way.borrow-push_first.new = cc only (got, way.value-is) in
+        ap (λ (v : List ℕ). spec_encode v) (same ∙ way.push_first.ensures.value)
+        ∙ canonical-done known.args.s.now known.blocks.out
+            (take known.in-Some-read_last.field-0.1 [ known.in-Some-read_last.field-0.2, known.in-Some-read_last.field-0.3, known.in-Some-read_last.field-0.4 ])
+            known.blocks.i known.last.result
+            known.element-s.value known.element-s-2.value known.element-s-3.value known.element-s-4.value
+            known.blocks.invariant.3 quarter at_end len
+            known.element-s.is known.element-s-2.is known.element-s-3.is known.element-s-4.is
+            (known.last_block-read_last.ensures.sound known.in-Some-read_last.field-0 known.in-Some-read_last.is zero)
+      | inr way ↦ absurd (cc only (got, way.value-is))
+    ]
+
+-- T2 を確かめる関数。decode が Some を返したら、その中身を encode したものは入力に等しい。
+pub encodes_back-returns : encodes_back-returns-goal
+encodes_back-returns known =
+    elim known.match-decode.branch [
+      | inl way ↦
+        let back : spec_encode way.in-Some.field-0 ≡ known.args.s.now =
+          known.decode.ensures.canonical way.in-Some.field-0 way.in-Some.is in
+        let same : way.as_slice-in-Some.result.now ≡ known.args.s.now =
+          way.as_slice-in-Some.ensures.value
+          ∙ way.encode-text.ensures.spec
+          ∙ ap (λ (v : List ℕ). spec_encode v) way.as_slice.ensures.value
+          ∙ back in
+        grind (with_lists, same)
+      | inr way ↦ way.value-is
+    ]

@@ -14,9 +14,9 @@ from native.List use
 from std.List use Perm, append-nil, append_assoc, map, reverse
 use std.List.Perm
 from std.Path use ap, subst, sym, ◌∙◌
-from native.List use drop_of_length-le, take-append-drop, take_of_length-le
+from native.List use
+    drop_of_length-le, length-append, length-drop, length-take_of_le, take-append-drop, take_of_length-le
 from std.List use cons≢nil
-from native.Bits use bit_laws
 
 -- ---- リスト
 
@@ -286,22 +286,109 @@ padding-last front p0 p1 p2 p3 valid =
         ≡ cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0 = grind in
     split ∙ counted
 
--- ---- 書き方の試し（どの書き方が通るかを CI で確かめるためのもの。後で消す）
+-- ---- 各要素が 256 未満であること
 
-try-cc : (a b : ℕ) (xs ys : List ℕ) → a ∷ xs ≡ b ∷ ys → a ≡ b
-try-cc a b xs ys same = cc
+-- スライスの要素の範囲の事実（添字ごとの形）から、Bytes を得る。
+pub bytes-of : (x : List ℕ) → ((i v : ℕ) → get_elem? x i ≡ Some v → v < 256) → Bytes x
+bytes-of [] each = tt
+bytes-of (b ∷ rest) each = (each zero b refl, bytes-of rest (λ i. each (suc i)))
 
-try-take : (a b c : ℕ) → take 2 (a ∷ b ∷ c ∷ []) ≡ a ∷ b ∷ []
-try-take a b c = refl
+-- ---- decode のループ
 
-try-literal : (a b c : ℕ) → [ a, b, c ] ≡ a ∷ b ∷ c ∷ []
-try-literal a b c = refl
+pub length-snoc3 : (out : List ℕ) (a b c : ℕ) → length (((out ++ [ a ]) ++ [ b ]) ++ [ c ]) ≡ length out + 3
+length-snoc3 out a b c =
+    let sum : length (((out ++ [ a ]) ++ [ b ]) ++ [ c ]) ≡ length out + length (a ∷ b ∷ c ∷ []) =
+      ap (λ (t : List ℕ). length t) (snoc3 out a b c) ∙ length-append out (a ∷ b ∷ c ∷ []) in
+    omega
 
-try-grind-lengths : (xs ys : List ℕ) → length (xs ++ ys) ≡ length ys + length xs
-try-grind-lengths xs ys = grind lengths
+-- T1 の向きの1回分。入力が x を符号化したもので、読んだ4文字の後ろにまだ文字があるなら、
+-- x の続きは3バイト a・b・c で、4文字はその3バイトから決まる。
+pub round-trip-block : (s x out : List ℕ) (i p0 p1 p2 p3 : ℕ)
+    → ((rem : List ℕ) × (x ≡ out ++ rem) × Bytes rem × (drop i s ≡ encode rem))
+    → get_elem? s i ≡ Some p0 → get_elem? s (i + 1) ≡ Some p1 → get_elem? s (i + 2) ≡ Some p2
+    → get_elem? s (i + 3) ≡ Some p3
+    → i + 4 < length s
+    → (a : ℕ) × (b : ℕ) × (c : ℕ) × (more : List ℕ)
+      × (a < 256) × (b < 256) × (c < 256)
+      × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b c))
+      × (p3 ≡ char_of (sextet3 c))
+      × (x ≡ (((out ++ [ a ]) ++ [ b ]) ++ [ c ]) ++ more) × Bytes more × (drop (i + 4) s ≡ encode more)
+round-trip-block s x out i p0 p1 p2 p3 before h0 h1 h2 h3 inside =
+    let dropped : drop i s ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ drop (i + 4) s = four-dropped s i p0 p1 p2 p3 h0 h1 h2 h3 in
+    let left : length (drop (i + 4) s) ≡ length s - (i + 4) = length-drop (i + 4) s in
+    let nonempty : 0 < length (drop (i + 4) s) = omega in
+    let found = block-of before.0 p0 p1 p2 p3 (drop (i + 4) s) before.2 (sym before.3 ∙ dropped) nonempty in
+    (found.0, found.1, found.2, found.3, found.5, found.6, found.7, found.8, found.9, found.10, found.11,
+      before.1 ∙ ap (λ (t : List ℕ). out ++ t) found.4 ∙ sym (shift3 out found.0 found.1 found.2 found.3),
+      found.12, sym found.13)
 
-try-char : (v : ℕ) → char_of v ≢ 61
-try-char v = grind
+-- T1 の向きの最後。入力が x を符号化したもので、読んだ4文字が最後の4文字なら、x の続きは1〜3バイト。
+pub round-trip-last : (s x out : List ℕ) (i last p0 p1 p2 p3 : ℕ)
+    → ((rem : List ℕ) × (x ≡ out ++ rem) × Bytes rem × (drop i s ≡ encode rem))
+    → i ≡ last → length s ≡ last + 4
+    → get_elem? s last ≡ Some p0 → get_elem? s (last + 1) ≡ Some p1 → get_elem? s (last + 2) ≡ Some p2
+    → get_elem? s (last + 3) ≡ Some p3
+    → ((a : ℕ) × (x ≡ out ++ (a ∷ [])) × (a < 256)
+        × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a 0)) × (p2 ≡ 61) × (p3 ≡ 61))
+      ⊎ (((a : ℕ) × (b : ℕ) × (x ≡ out ++ (a ∷ b ∷ [])) × (a < 256) × (b < 256)
+          × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b 0))
+          × (p3 ≡ 61))
+        ⊎ ((a : ℕ) × (b : ℕ) × (c : ℕ) × (x ≡ out ++ (a ∷ b ∷ c ∷ [])) × (a < 256) × (b < 256) × (c < 256)
+          × (p0 ≡ char_of (sextet0 a)) × (p1 ≡ char_of (sextet1 a b)) × (p2 ≡ char_of (sextet2 b c))
+          × (p3 ≡ char_of (sextet3 c))))
+round-trip-last s x out i last p0 p1 p2 p3 before at_end len h0 h1 h2 h3 =
+    let four = last-four s last p0 p1 p2 p3 len h0 h1 h2 h3 in
+    let block : encode before.0 ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ [] =
+      sym before.3 ∙ ap (λ (k : ℕ). drop k s) at_end ∙ four.0 in
+    elim (last-of before.0 p0 p1 p2 p3 before.2 block) [
+      | inl one ↦
+        inl (one.0, before.1 ∙ ap (λ (t : List ℕ). out ++ t) one.1, one.2, one.3, one.4, one.5, one.6)
+      | inr longer ↦
+        elim longer [
+          | inl two ↦
+            inr (inl (two.0, two.1, before.1 ∙ ap (λ (t : List ℕ). out ++ t) two.2,
+              two.3, two.4, two.5, two.6, two.7, two.8))
+          | inr three ↦
+            inr (inr (three.0, three.1, three.2, before.1 ∙ ap (λ (t : List ℕ). out ++ t) three.3,
+              three.4, three.5, three.6, three.7, three.8, three.9, three.10))
+        ]
+    ]
 
-try-bits : (c0 c1 : ℕ) → c0 < 64 → c1 < 64 → bit_or (c0 * 4 % 256) (c1 / 16) ≡ c0 * 4 + c1 / 16
-try-bits c0 c1 small0 small1 = grind bit_laws
+-- T5 の最後の計算。
+pub size-arith : (total front i n k pads counted : ℕ)
+    → front * 4 ≡ i * 3 → n ≡ i + 4 → k + pads ≡ 3 → counted ≡ pads → total ≡ front + k
+    → total ≡ 3 * (n / 4) - counted
+size-arith total front i n k pads counted quarter len sum same grown = omega
+
+-- T5。最後のブロックから k バイト（1〜3）を出したとき、出したバイト数は 3 * (|s| / 4) − (末尾の `=` の数)。
+pub size-done : (s out new : List ℕ) (last k b0 b1 b2 p0 p1 p2 p3 : ℕ)
+    → length out * 4 ≡ last * 3 → length s ≡ last + 4
+    → get_elem? s last ≡ Some p0 → get_elem? s (last + 1) ≡ Some p1 → get_elem? s (last + 2) ≡ Some p2
+    → get_elem? s (last + 3) ≡ Some p3
+    → new ≡ out ++ take k (b0 ∷ b1 ∷ b2 ∷ [])
+    → 1 ≤ k → k ≤ 3 → k + cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0 ≡ 3 → p1 ≢ 61
+    → length new ≡ 3 * (length s / 4) - padding s
+size-done s out new last k b0 b1 b2 p0 p1 p2 p3 quarter len h0 h1 h2 h3 pushed least most sum valid =
+    let four = last-four s last p0 p1 p2 p3 len h0 h1 h2 h3 in
+    let counted : padding s ≡ cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0 =
+      ap (λ (t : List ℕ). padding t) four.1 ∙ padding-last (take last s) p0 p1 p2 p3 valid in
+    let taken : length (take k (b0 ∷ b1 ∷ b2 ∷ [])) ≡ k = length-take_of_le k (b0 ∷ b1 ∷ b2 ∷ []) most in
+    let grown : length new ≡ length out + k =
+      ap (λ (t : List ℕ). length t) pushed
+      ∙ length-append out (take k (b0 ∷ b1 ∷ b2 ∷ []))
+      ∙ ap (λ (m : ℕ). length out + m) taken in
+    size-arith (length new) (length out) last (length s) k (cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0) (padding s)
+      quarter len sum counted grown
+
+-- T2 の向きの最後。出したバイトを符号化すると、入力の全体になる。
+pub canonical-done : (s out tail : List ℕ) (i last p0 p1 p2 p3 : ℕ)
+    → encode out ≡ take i s → length out * 4 ≡ i * 3 → i ≡ last → length s ≡ last + 4
+    → get_elem? s last ≡ Some p0 → get_elem? s (last + 1) ≡ Some p1 → get_elem? s (last + 2) ≡ Some p2
+    → get_elem? s (last + 3) ≡ Some p3
+    → encode tail ≡ p0 ∷ p1 ∷ p2 ∷ p3 ∷ []
+    → encode (out ++ tail) ≡ s
+canonical-done s out tail i last p0 p1 p2 p3 before quarter at_end len h0 h1 h2 h3 block =
+    let whole : length out % 3 ≡ 0 = omega in
+    let le : length s ≤ last + 4 = omega in
+    canonical-step s out tail last p0 p1 p2 p3 (before ∙ ap (λ (k : ℕ). take k s) at_end) whole h0 h1 h2 h3 block
+    ∙ take_of_length-le s {i = last + 4} le

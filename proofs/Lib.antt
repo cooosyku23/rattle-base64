@@ -3,6 +3,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Spec
 pub mod Tables
+pub mod Encode
+pub mod Decode
 -- T2-ONLY-BEGIN
 pub mod Canonical
 -- T2-ONLY-END

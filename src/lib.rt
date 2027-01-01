@@ -140,7 +140,8 @@ fn from_char(c: u8) -> u8
 /// 6ビット値から戻す、1つ目のバイト（docs/SPEC.md 3.2 の式1）。
 #[total]
 fn byte0(c0: u8, c1: u8) -> u8
-    requires { c0 < 64 }
+    requires high { c0 < 64 }
+    requires low { c1 < 64 }
     ensures { result ≡ c0 * 4 + c1 / 16 }
 {
     (c0 << 2) | (c1 >> 4)
@@ -149,6 +150,7 @@ fn byte0(c0: u8, c1: u8) -> u8
 /// 2つ目のバイト（式2）。
 #[total]
 fn byte1(c1: u8, c2: u8) -> u8
+    requires { c2 < 64 }
     ensures { result ≡ c1 % 16 * 16 + c2 / 4 }
 {
     ((c1 & 15) << 4) | (c2 >> 2)
@@ -172,9 +174,11 @@ fn full_block(p0: u8, p1: u8, p2: u8, p3: u8) -> Option<(u8, u8, u8)>
         → p2 ≡ specs.char_of (specs.sextet2 b c) → p3 ≡ specs.char_of (specs.sextet3 c)
         → result ≡ Some (a, b, c)
     }
+    // T2-ONLY-BEGIN
     ensures sound {
         (t : ℕ × ℕ × ℕ) → result ≡ Some t → specs.encode [ t.0, t.1, t.2 ] ≡ [ p0, p1, p2, p3 ]
     }
+    // T2-ONLY-END
 {
     let c0 = from_char(p0);
     let c1 = from_char(p1);
@@ -218,10 +222,12 @@ fn last_block(p0: u8, p1: u8, p2: u8, p3: u8) -> Option<(u8, u8, u8, u8, u8)>
         → p2 ≡ specs.char_of (specs.sextet2 b c) → p3 ≡ specs.char_of (specs.sextet3 c)
         → result ≡ Some (0, 3, a, b, c)
     }
+    // T2-ONLY-BEGIN
     ensures sound {
         (t : ℕ × ℕ × ℕ × ℕ × ℕ) → result ≡ Some t → t.0 ≡ 0
         → specs.encode (take t.1 [ t.2, t.3, t.4 ]) ≡ [ p0, p1, p2, p3 ]
     }
+    // T2-ONLY-END
     ensures shape {
         (t : ℕ × ℕ × ℕ × ℕ × ℕ) → result ≡ Some t
         → (1 ≤ t.1) × (t.1 ≤ 3) × (t.1 + cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0 ≡ 3) × (p1 ≢ 61)

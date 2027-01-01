@@ -1,0 +1,135 @@
+-- encode の目標への答え。
+from RattleGenerated.Prelude use ThisTarget
+mod Encode {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.base64.crate.needs {𝓁} use
+    encode-blocks-preserved-goal, encode-returns-clause-size-goal, encode-returns-clause-spec-goal,
+    encode-returns-then-rest-eq1-clause-size-goal, encode-returns-then-rest-eq1-clause-spec-goal,
+    encode-returns-then-rest-eq2-clause-size-goal, encode-returns-then-rest-eq2-clause-spec-goal
+from Rattle.base64.crate.proofs.Spec use encode-length, encode-rest0, encode-rest1, encode-rest2, encode-step
+from Rattle.base64.specs use encode as spec_encode
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ループの1回分。3バイトを読み、4文字を出す。
+pub encode-blocks-preserved : encode-blocks-preserved-goal
+encode-blocks-preserved known =
+    let n_is = known.len-n.ensures.value in
+    let test = known.blocks-test.is in
+    let next = known.i.is in
+    let step = encode-step known.args.x.now known.blocks.out known.blocks.i
+        known.element-x.value known.element-x-2.value known.element-x-3.value
+        known.blocks.invariant.1 known.element-x.is known.element-x-2.is known.element-x-3.is in
+    (omega,
+      cc only (step, known.i.is,
+        known.sextet0.ensures.value, known.sextet1.ensures.value, known.sextet2.ensures.value,
+        known.sextet3.ensures.value,
+        known.to_char.ensures.value, known.to_char-2.ensures.value, known.to_char-3.ensures.value,
+        known.to_char-4.ensures.value,
+        known.push.ensures.value, known.push-2.ensures.value, known.push-3.ensures.value,
+        known.push-4.ensures.value))
+
+-- 1バイト余ったとき。
+pub encode-returns-then-rest-eq1-clause-spec : encode-returns-then-rest-eq1-clause-spec-goal
+encode-returns-then-rest-eq1-clause-spec known =
+    let n_is = known.len-n.ensures.value in
+    let low = known.blocks.invariant.0 in
+    let rest_is = known.rest.is in
+    let this_rest = known.if-rest-eq1.is in
+    let len : length known.args.x.now ≡ known.blocks.i + 1 = omega in
+    let done : known.borrow-push-then-rest-eq1-4.new ≡ spec_encode known.args.x.now =
+      cc only (encode-rest1 known.args.x.now known.blocks.out known.blocks.i known.element-x.value
+          known.blocks.invariant.1 len known.element-x.is,
+        known.sextet0-then-rest-eq1.ensures.value, known.sextet1-then-rest-eq1.ensures.value,
+        known.to_char-then-rest-eq1.ensures.value, known.to_char-then-rest-eq1-2.ensures.value,
+        known.push-then-rest-eq1.ensures.value, known.push-then-rest-eq1-2.ensures.value,
+        known.push-then-rest-eq1-3.ensures.value, known.push-then-rest-eq1-4.ensures.value) in
+    done
+
+pub encode-returns-then-rest-eq1-clause-size : encode-returns-then-rest-eq1-clause-size-goal
+encode-returns-then-rest-eq1-clause-size known =
+    let n_is = known.len-n.ensures.value in
+    let low = known.blocks.invariant.0 in
+    let rest_is = known.rest.is in
+    let this_rest = known.if-rest-eq1.is in
+    let len : length known.args.x.now ≡ known.blocks.i + 1 = omega in
+    let done : known.borrow-push-then-rest-eq1-4.new ≡ spec_encode known.args.x.now =
+      cc only (encode-rest1 known.args.x.now known.blocks.out known.blocks.i known.element-x.value
+          known.blocks.invariant.1 len known.element-x.is,
+        known.sextet0-then-rest-eq1.ensures.value, known.sextet1-then-rest-eq1.ensures.value,
+        known.to_char-then-rest-eq1.ensures.value, known.to_char-then-rest-eq1-2.ensures.value,
+        known.push-then-rest-eq1.ensures.value, known.push-then-rest-eq1-2.ensures.value,
+        known.push-then-rest-eq1-3.ensures.value, known.push-then-rest-eq1-4.ensures.value) in
+    ap (λ (t : List ℕ). length t) done ∙ encode-length known.args.x.now
+
+-- 2バイト余ったとき。
+pub encode-returns-then-rest-eq2-clause-spec : encode-returns-then-rest-eq2-clause-spec-goal
+encode-returns-then-rest-eq2-clause-spec known =
+    let n_is = known.len-n.ensures.value in
+    let low = known.blocks.invariant.0 in
+    let rest_is = known.rest.is in
+    let this_rest = known.if-rest-eq2.is in
+    let len : length known.args.x.now ≡ known.blocks.i + 2 = omega in
+    let done : known.borrow-push-then-rest-eq2-4.new ≡ spec_encode known.args.x.now =
+      cc only (encode-rest2 known.args.x.now known.blocks.out known.blocks.i known.element-x.value
+          known.element-x-2.value known.blocks.invariant.1 len known.element-x.is known.element-x-2.is,
+        known.sextet0-then-rest-eq2.ensures.value, known.sextet1-then-rest-eq2.ensures.value,
+        known.sextet2-then-rest-eq2.ensures.value,
+        known.to_char-then-rest-eq2.ensures.value, known.to_char-then-rest-eq2-2.ensures.value,
+        known.to_char-then-rest-eq2-3.ensures.value,
+        known.push-then-rest-eq2.ensures.value, known.push-then-rest-eq2-2.ensures.value,
+        known.push-then-rest-eq2-3.ensures.value, known.push-then-rest-eq2-4.ensures.value) in
+    done
+
+pub encode-returns-then-rest-eq2-clause-size : encode-returns-then-rest-eq2-clause-size-goal
+encode-returns-then-rest-eq2-clause-size known =
+    let n_is = known.len-n.ensures.value in
+    let low = known.blocks.invariant.0 in
+    let rest_is = known.rest.is in
+    let this_rest = known.if-rest-eq2.is in
+    let len : length known.args.x.now ≡ known.blocks.i + 2 = omega in
+    let done : known.borrow-push-then-rest-eq2-4.new ≡ spec_encode known.args.x.now =
+      cc only (encode-rest2 known.args.x.now known.blocks.out known.blocks.i known.element-x.value
+          known.element-x-2.value known.blocks.invariant.1 len known.element-x.is known.element-x-2.is,
+        known.sextet0-then-rest-eq2.ensures.value, known.sextet1-then-rest-eq2.ensures.value,
+        known.sextet2-then-rest-eq2.ensures.value,
+        known.to_char-then-rest-eq2.ensures.value, known.to_char-then-rest-eq2-2.ensures.value,
+        known.to_char-then-rest-eq2-3.ensures.value,
+        known.push-then-rest-eq2.ensures.value, known.push-then-rest-eq2-2.ensures.value,
+        known.push-then-rest-eq2-3.ensures.value, known.push-then-rest-eq2-4.ensures.value) in
+    ap (λ (t : List ℕ). length t) done ∙ encode-length known.args.x.now
+
+-- 余りがないとき。
+pub encode-returns-clause-spec : encode-returns-clause-spec-goal
+encode-returns-clause-spec known =
+    let n_is = known.len-n.ensures.value in
+    let test = known.blocks-test.is in
+    let rest_is = known.rest.is in
+    let not_one = known.if-rest-eq1.is in
+    let not_two = known.if-rest-eq2.is in
+    let all : length known.args.x.now ≤ known.blocks.i = omega in
+    let done : known.blocks.out ≡ spec_encode known.args.x.now =
+      encode-rest0 known.args.x.now known.blocks.out known.blocks.i known.blocks.invariant.1 all in
+    done
+
+pub encode-returns-clause-size : encode-returns-clause-size-goal
+encode-returns-clause-size known =
+    let n_is = known.len-n.ensures.value in
+    let test = known.blocks-test.is in
+    let rest_is = known.rest.is in
+    let not_one = known.if-rest-eq1.is in
+    let not_two = known.if-rest-eq2.is in
+    let all : length known.args.x.now ≤ known.blocks.i = omega in
+    let done : known.blocks.out ≡ spec_encode known.args.x.now =
+      encode-rest0 known.args.x.now known.blocks.out known.blocks.i known.blocks.invariant.1 all in
+    ap (λ (t : List ℕ). length t) done ∙ encode-length known.args.x.now

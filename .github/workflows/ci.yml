@@ -52,15 +52,6 @@ jobs:
           free -h
           exit "$status"
 
-      # 実装中の道具。解けていない目標を、使える事実と一緒に表示する。合否にはしない。S7 で取り除く。
-      - name: 解けていない目標の表示
-        if: ${{ !cancelled() }}
-        run: |
-          for target in //:base64.dev //:base64.tests.dev; do
-            echo "======== $target ========"
-            bazel run --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no "$target" 2>&1 || echo "終了コード: $?"
-          done
-
       - name: テスト
         if: ${{ !cancelled() }}
         run: |
