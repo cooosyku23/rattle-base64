@@ -231,7 +231,7 @@ echo "[手順3] ビルドB（パッチ後のソースそのもの）"
 status=0
 # --jobs=1: 本体の証明とテストの関数の証明は別の検査で、同じ証明で落ちる。1つずつ実行して、表示が重ならないようにする。
 run_bazel "$logs/patched-b.log" build "${build_args[@]}" --jobs=1 //:base64 || status=$?
-awk '/^error/ { on = 1 } /^Target |^Use --verbose_failures|^INFO/ { on = 0 } on' "$logs/patched-b.log" | sed 's/^/  | /'
+awk '/^error/ { on = 1 } /^Target |^Use --verbose_failures|^INFO/ { on = 0 } /^\[[0-9, \/]+\]/ { next } on' "$logs/patched-b.log" | sed 's/^/  | /'
 rattle_errors=$(count_lines '^error' "$logs/patched-b.log")
 bazel_errors=$(count_lines '^ERROR' "$logs/patched-b.log")
 theorem_errors=$(grep -c -E '^ERROR: .*Checking the theorem of //:base64(\.tests)? failed' "$logs/patched-b.log" || true)

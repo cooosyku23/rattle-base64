@@ -1,4 +1,0 @@
-# Rattle の場所は、コマンドの --override_module=rattle=... で渡す。
-module(name = "ci_trial")
-
-bazel_dep(name = "rattle")
