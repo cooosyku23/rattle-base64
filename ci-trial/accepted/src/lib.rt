@@ -1,0 +1,17 @@
+#![targets("x86_64-linux")]
+
+//! CI の試し用。2つの契約はどちらも正しいので、ビルドが通るはず。
+
+#[total]
+pub fn low_bits(x: u8) -> u8
+    ensures masked { result ≡ bit_and x 15 }
+    ensures bound { result < 16 }
+{
+    x & 15
+}
+
+#[test]
+fn keeps_only_low_bits() {
+    assert!(low_bits(255) == 15);
+    assert!(low_bits(16) == 0);
+}
