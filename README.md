@@ -125,7 +125,7 @@ RATTLE_WORKSPACE=/path/to/rattle/rattle demo/verify-demo.sh
 - Bazel の `ERROR:` の行が2行で、「証明の検査の失敗」と「ビルドの未完了」が1行ずつ
 - 落ちた証明が、`proofs/Canonical.antt` の `decode-returns-clause-canonical` の1つだけ
 
-落ちたときの表示は、次のとおりです（CI の出力から。長い行は `…` で省いています）。
+落ちたときの表示は、次のとおりです（CI の出力からの抜粋。長い行の続きと、一部の行を省いています）。
 
 ```
 error: prove a part of the goal as a lemma of its own, with fewer hypotheses in reach; …
@@ -151,7 +151,7 @@ bazel test --override_module=rattle="$RATTLE_WORKSPACE" //:base64_test
 patch -p1 < demo/break-canonical.patch
 bazel build --override_module=rattle="$RATTLE_WORKSPACE" //:base64
 
-# 反例テスト。このクレートだけ、証明を省いてビルドする。
+# 反例テスト。このクレートは証明を省いてビルドする（依存先の本体の証明も省かれる）。
 bazel test --override_module=rattle="$RATTLE_WORKSPACE" //demo/counterexample:counterexample_test
 
 # 元に戻す。
@@ -166,11 +166,11 @@ patch -p1 -R < demo/break-canonical.patch
 
 - Rattle は、AVX2 のある x86-64 Linux だけに対応しています。このリポジトリのビルド・証明・テストは、GitHub Actions の `ubuntu-24.04` ランナー（4コア、メモリ15GiB）で確かめています。ほかの環境では確かめていません。
 - Rattle のソースは、コミット [`3237c1496bb7566637d2bacf51c67d8c984d4e56`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) を使います。
-- Bazel は 9.3.1 です（[.bazelversion](.bazelversion)）。`demo/verify-demo.sh` は、ほかに `bash`、`patch`、`tar`、`awk`、`diff` を使います。
+- Bazel は 9.3.1 です（[.bazelversion](.bazelversion)）。`demo/verify-demo.sh` は、ほかに `bash`、`patch`、`tar`、`awk`、`diff` と、`sed`・`grep`・`find`・`mktemp` などの基本的なコマンドを使います。
 
 **コンパイラは非公式のビルドです**
 
-Rattle には公式のバイナリの配布がなく、自分でビルドすると数時間かかります。このリポジトリの CI は、第三者が配布しているビルド済みのコンパイラを使っています。
+下の action の README によると、Rattle には公式のバイナリの配布がありません。Rattle の README は、コンパイラを自分で作るのに、12コア・メモリ32GiB で4〜6時間かかると書いています。このリポジトリの CI は、第三者が配布しているビルド済みのコンパイラを使っています。
 
 - 使っている action：[`CS21B043/setup-rattle`](https://github.com/CS21B043/setup-rattle) の `v1.0.3`。コミット `0f790c421bc7aa635cd3db409cca551f849e0fa5` で固定しています。
 - コンパイラの SHA-256：`f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`。action が、実行のたびに照合します。
@@ -182,7 +182,7 @@ Rattle には公式のバイナリの配布がなく、自分でビルドする�
 正常な状態の証明と通常テスト、パッチで落ちる証明、反例テストを、すべてこのスクリプトで確かめます。
 加えて、スクリプトが成功したときも失敗したときも、リポジトリの作業ツリーが変わらないことを確かめます。
 
-所要時間は、標準ライブラリの証明結果がキャッシュにある状態で、スクリプトが約1〜2分、ジョブ全体が約2分半〜3分半でした。キャッシュがない最初の実行は、ジョブ全体で約14分でした。
+所要時間は、標準ライブラリの証明結果がキャッシュにある状態で、スクリプトが約1〜2分、ジョブ全体が約2分半〜3分半でした。キャッシュがない状態での時間は、このスクリプトでは測っていません。参考として、このブランチの最初の実行（キャッシュなし。小さな仮の関数1つをビルドしただけのもの）は、ジョブ全体で約14分でした。
 
 **手元で実行する場合**
 
