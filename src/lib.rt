@@ -1,102 +1,61 @@
 #![targets("x86_64-linux")]
 
-//! S2（見通しの確認）の縮小版。1バイトを `xx==` の4バイトにする符号化と、その復号。
-//! デモの仕組み（docs/SPEC.md の6節）を確かめるためのもので、後で本体に置き換える。
+//! 厳密な Base64（RFC 4648 4節の標準アルファベット、パディング必須）のエンコーダとデコーダ。
+//! 仕様は docs/SPEC.md の3節。契約と証明は、まだ書いていない。
 
-/// 6ビット値を、アルファベットの文字にする。
+/// バイト列を Base64 にする。（仮の実装。テストを先に書いたため、まだ空の列を返す。）
 #[total]
-fn to_char(v: u8) -> u8
-    requires { v < 64 }
-    ensures { result ≡ specs.char_of v }
-{
-    if v < 26 {
-        return v + 65;
-    }
-    if v < 52 {
-        return v + 71;
-    }
-    if v < 62 {
-        return v - 4;
-    }
-    if v == 62 {
-        return 43;
-    }
-    47
+pub fn encode(x: &[u8]) -> Vec<u8> {
+    let _n = x.len();
+    Vec::new()
 }
 
-/// 文字を6ビット値に戻す。アルファベットにない文字は 255 にする。
-#[total]
-fn from_char(c: u8) -> u8
-    ensures valid { (v : ℕ) → v < 64 → c ≡ specs.char_of v → result ≡ v }
-    ensures exact { result < 64 → specs.char_of result ≡ c }
-{
-    if c < 43 {
-        return 255;
-    }
-    if c == 43 {
-        return 62;
-    }
-    if c < 47 {
-        return 255;
-    }
-    if c == 47 {
-        return 63;
-    }
-    if c < 58 {
-        return c + 4;
-    }
-    if c < 65 {
-        return 255;
-    }
-    if c < 91 {
-        return c - 65;
-    }
-    if c < 97 {
-        return 255;
-    }
-    if c < 123 {
-        return c - 71;
-    }
-    255
+// ---- テスト（docs/SPEC.md の7.1節）。期待値は RFC 4648 10節と、独立した道具（coreutils の base64）から書いた。
+
+/// 64文字すべてを網羅する例の、48バイトの側。
+#[cfg(test)]
+static ALL_SEXTETS: [u8; 48] = [
+    0x00, 0x10, 0x83, 0x10, 0x51, 0x87, 0x20, 0x92, 0x8B, 0x30, 0xD3, 0x8F,
+    0x41, 0x14, 0x93, 0x51, 0x55, 0x97, 0x61, 0x96, 0x9B, 0x71, 0xD7, 0x9F,
+    0x82, 0x18, 0xA3, 0x92, 0x59, 0xA7, 0xA2, 0x9A, 0xAB, 0xB2, 0xDB, 0xAF,
+    0xC3, 0x1C, 0xB3, 0xD3, 0x5D, 0xB7, 0xE3, 0x9E, 0xBB, 0xF3, 0xDF, 0xBF,
+];
+
+/// 64文字すべてを網羅する例の、文字列の側。
+#[cfg(test)]
+static ALL_CHARACTERS: [u8; 64] = [
+    65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+    81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 97, 98, 99, 100, 101, 102,
+    103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118,
+    119, 120, 121, 122, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 43, 47,
+];
+
+#[cfg(test)]
+fn encodes_to(x: &[u8], expected: &[u8]) -> bool {
+    let out = encode(x);
+    out.as_slice() == expected
 }
 
-#[total]
-pub fn encode1(b: u8) -> [u8; 4]
-    ensures { result ≡ specs.encode1 b }
-{
-    let c0 = to_char(b / 4);
-    let c1 = to_char((b % 4) * 16);
-    [c0, c1, 61, 61]
+#[test]
+fn encode_rfc_examples() {
+    assert!(encodes_to(b"", b""));
+    assert!(encodes_to(b"f", b"Zg=="));
+    assert!(encodes_to(b"fo", b"Zm8="));
+    assert!(encodes_to(b"foo", b"Zm9v"));
+    assert!(encodes_to(b"foob", b"Zm9vYg=="));
+    assert!(encodes_to(b"fooba", b"Zm9vYmE="));
+    assert!(encodes_to(b"foobar", b"Zm9vYmFy"));
 }
 
-#[total]
-pub fn decode1(x0: u8, x1: u8, x2: u8, x3: u8) -> Option<u8>
-    ensures round_trip { (b : ℕ) → b < 256 → [ x0, x1, x2, x3 ] ≡ specs.encode1 b → result ≡ Some b }
-    // T2-ONLY-BEGIN
-    ensures canonical { (b : ℕ) → result ≡ Some b → specs.encode1 b ≡ [ x0, x1, x2, x3 ] }
-    // T2-ONLY-END
-    ensures size { (b : ℕ) → result ≡ Some b → b < 256 }
-{
-    if x2 != 61 {
-        return None;
-    }
-    if x3 != 61 {
-        return None;
-    }
-    let c0 = from_char(x0);
-    if c0 >= 64 {
-        return None;
-    }
-    let c1 = from_char(x1);
-    if c1 >= 64 {
-        return None;
-    }
-    let is_canonical = c1 % 16 == 0;
-    if is_canonical {
-        let high = c0 * 4;
-        let low = c1 / 16;
-        Some(high + low)
-    } else {
-        None
-    }
+#[test]
+fn encode_edge_values() {
+    assert!(encodes_to(&[0x00, 0x00, 0x00], b"AAAA"));
+    assert!(encodes_to(&[0xFB, 0xEF, 0xBE], b"++++"));
+    assert!(encodes_to(&[0xFF, 0xFF, 0xFF], b"////"));
+}
+
+#[test]
+fn encode_all_characters() {
+    assert!(encodes_to(&ALL_SEXTETS, b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"));
+    assert!(encodes_to(&ALL_SEXTETS, &ALL_CHARACTERS));
 }

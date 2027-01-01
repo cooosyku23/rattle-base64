@@ -1,10 +1,27 @@
--- S2（見通しの確認）の縮小版の参照仕様。符号化だけを書く。
 from RattleGenerated.Prelude use List, [], cond, eqb, ltb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
 
--- 6ビット値（0〜63）に対応する、アルファベットの文字のバイト。
+-- 参照仕様（docs/SPEC.md の3.1節）。表もビット演算も使わず、割り算と余りと掛け算で書く。
+
+-- 6ビット値（0〜63）に対応する、アルファベットの文字。
 abbrev pub char_of : ℕ → ℕ
 char_of v = cond (ltb v 26) (v + 65) (cond (ltb v 52) (v + 71) (cond (ltb v 62) (v - 4) (cond (eqb v 62) 43 47)))
 
--- 1バイトを `xx==` の4バイトにする。
-abbrev pub encode1 : ℕ → List ℕ
-encode1 b = [ char_of (b / 4), char_of ((b % 4) * 16), 61, 61 ]
+-- 3バイトのブロックの、4つの6ビット値。
+abbrev pub sextet0 : ℕ → ℕ
+sextet0 b0 = b0 / 4
+
+abbrev pub sextet1 : ℕ → ℕ → ℕ
+sextet1 b0 b1 = (b0 % 4) * 16 + b1 / 16
+
+abbrev pub sextet2 : ℕ → ℕ → ℕ
+sextet2 b1 b2 = (b1 % 16) * 4 + b2 / 64
+
+abbrev pub sextet3 : ℕ → ℕ
+sextet3 b2 = b2 % 64
+
+-- バイト列を Base64 にした文字の列。`=` は 61。
+pub encode : List ℕ → List ℕ
+encode [] = []
+encode (b0 ∷ []) = char_of (sextet0 b0) ∷ char_of (sextet1 b0 0) ∷ 61 ∷ 61 ∷ []
+encode (b0 ∷ b1 ∷ []) = char_of (sextet0 b0) ∷ char_of (sextet1 b0 b1) ∷ char_of (sextet2 b1 0) ∷ 61 ∷ []
+encode (b0 ∷ b1 ∷ b2 ∷ rest) = char_of (sextet0 b0) ∷ char_of (sextet1 b0 b1) ∷ char_of (sextet2 b1 b2) ∷ char_of (sextet3 b2) ∷ encode rest
