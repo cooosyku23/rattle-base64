@@ -1,13 +1,10 @@
 #![targets("x86_64-linux")]
 
 //! 厳密な Base64（RFC 4648 4節の標準アルファベット、パディング必須）のエンコーダとデコーダ。
-//! 仕様は docs/SPEC.md の3節。契約と証明は、まだ書いていない。
+//! 仕様は docs/SPEC.md の3節。契約の言葉は specs/Lib.antt、証明は proofs/ にある。
 
 /// パディングの文字 `=`。
 const PAD: u8 = 61;
-
-/// アルファベットにないバイトを表す、逆引きの表の印。
-const INVALID: u8 = 255;
 
 /// アルファベットの表（6ビット値 → 文字）。
 static ENCODE: [u8; 64] = [
@@ -17,7 +14,7 @@ static ENCODE: [u8; 64] = [
     119, 120, 121, 122, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 43, 47,
 ];
 
-/// 逆引きの表（バイト → 6ビット値）。アルファベットにないバイトは `INVALID`。`=` も `INVALID`。
+/// 逆引きの表（バイト → 6ビット値）。アルファベットにないバイトは、無効の印の 255。`=` も 255。
 static DECODE: [u8; 256] = [
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
@@ -39,49 +36,63 @@ static DECODE: [u8; 256] = [
 
 /// 6ビット値（0〜63）を、アルファベットの文字にする。
 #[total]
-fn to_char(v: u8) -> u8 {
+fn to_char(v: u8) -> u8
+    requires { v < 64 }
+    ensures { result ≡ specs.char_of v }
+{
     let i = v as usize;
     ENCODE[i]
 }
 
 /// 3バイトのブロックの、1つ目の6ビット値。
 #[total]
-fn sextet0(b0: u8) -> u8 {
+fn sextet0(b0: u8) -> u8
+    ensures { result ≡ specs.sextet0 b0 }
+{
     b0 >> 2
 }
 
 /// 2つ目の6ビット値。
 #[total]
-fn sextet1(b0: u8, b1: u8) -> u8 {
+fn sextet1(b0: u8, b1: u8) -> u8
+    ensures { result ≡ specs.sextet1 b0 b1 }
+{
     ((b0 & 3) << 4) | (b1 >> 4)
 }
 
 /// 3つ目の6ビット値。
 #[total]
-fn sextet2(b1: u8, b2: u8) -> u8 {
+fn sextet2(b1: u8, b2: u8) -> u8
+    ensures { result ≡ specs.sextet2 b1 b2 }
+{
     ((b1 & 15) << 2) | (b2 >> 6)
 }
 
 /// 4つ目の6ビット値。
 #[total]
-fn sextet3(b2: u8) -> u8 {
+fn sextet3(b2: u8) -> u8
+    ensures { result ≡ specs.sextet3 b2 }
+{
     b2 & 63
 }
 
 /// n バイトを符号化したときの長さ `4⌈n/3⌉`。
 #[total]
-fn encoded_len(n: usize) -> usize {
-    let blocks = n / 3;
-    if n % 3 == 0 {
-        blocks * 4
-    } else {
-        blocks * 4 + 4
-    }
+fn encoded_len(n: usize) -> usize
+    requires { specs.encoded_length n < 2 ^ 64 }
+    ensures { result ≡ specs.encoded_length n }
+{
+    let blocks = (n + 2) / 3;
+    4 * blocks
 }
 
 /// バイト列を Base64 にする。
 #[total]
-pub fn encode(x: &[u8]) -> Vec<u8> {
+pub fn encode(x: &[u8]) -> Vec<u8>
+    requires { specs.encoded_length (length x.now) < 2 ^ 64 }
+    ensures spec { result ≡ specs.encode x.now }
+    ensures size { length result ≡ specs.encoded_length (length x.now) }
+{
     let n = x.len();
     let mut out = Vec::with_capacity(encoded_len(n));
     let mut i = 0;
@@ -102,128 +113,242 @@ pub fn encode(x: &[u8]) -> Vec<u8> {
         out.push(to_char(sextet1(b0, 0)));
         out.push(PAD);
         out.push(PAD);
-    } else if rest == 2 {
+        return out;
+    }
+    if rest == 2 {
         let b0 = x[i];
         let b1 = x[i + 1];
         out.push(to_char(sextet0(b0)));
         out.push(to_char(sextet1(b0, b1)));
         out.push(to_char(sextet2(b1, 0)));
         out.push(PAD);
+        return out;
     }
     out
 }
 
-/// 文字を6ビット値に戻す。アルファベットにないバイトは `INVALID` になる。
+/// 文字を6ビット値に戻す。アルファベットにないバイトは 255 になる。
 #[total]
-fn from_char(c: u8) -> u8 {
+fn from_char(c: u8) -> u8
+    ensures valid { (v : ℕ) → v < 64 → c ≡ specs.char_of v → result ≡ v }
+    ensures exact { result < 64 → specs.char_of result ≡ c }
+{
     let i = c as usize;
     DECODE[i]
 }
 
 /// 6ビット値から戻す、1つ目のバイト（docs/SPEC.md 3.2 の式1）。
 #[total]
-fn byte0(c0: u8, c1: u8) -> u8 {
+fn byte0(c0: u8, c1: u8) -> u8
+    requires { c0 < 64 }
+    ensures { result ≡ c0 * 4 + c1 / 16 }
+{
     (c0 << 2) | (c1 >> 4)
 }
 
 /// 2つ目のバイト（式2）。
 #[total]
-fn byte1(c1: u8, c2: u8) -> u8 {
+fn byte1(c1: u8, c2: u8) -> u8
+    ensures { result ≡ c1 % 16 * 16 + c2 / 4 }
+{
     ((c1 & 15) << 4) | (c2 >> 2)
 }
 
 /// 3つ目のバイト（式3）。
 #[total]
-fn byte2(c2: u8, c3: u8) -> u8 {
+fn byte2(c2: u8, c3: u8) -> u8
+    requires { c3 < 64 }
+    ensures { result ≡ c2 % 4 * 64 + c3 }
+{
     ((c2 & 3) << 6) | c3
 }
 
-/// 最後のブロックの形を見る。`c1` は2文字目の6ビット値、`p2`・`p3` は3・4文字目のバイト。
-/// 形が正しければ `(c2, c3, 出すバイト数, 余りビット)` を返す。`=` の位置の6ビット値は 0 にする。
-/// 余りビットは、`xx==` では `c1` の下位4ビット、`xxx=` では `c2` の下位2ビット、`xxxx` では 0。
+/// `xxxx` の形のブロックを、3バイトに戻す。4文字のどれかがアルファベットになければ `None`。
 #[total]
-fn last_shape(c1: u8, p2: u8, p3: u8) -> Option<(u8, u8, u8, u8)> {
-    if p2 == PAD {
-        if p3 != PAD {
-            return None;
-        }
-        return Some((0, 0, 1, c1 & 15));
+fn full_block(p0: u8, p1: u8, p2: u8, p3: u8) -> Option<(u8, u8, u8)>
+    ensures complete {
+        (a b c : ℕ) → a < 256 → b < 256 → c < 256
+        → p0 ≡ specs.char_of (specs.sextet0 a) → p1 ≡ specs.char_of (specs.sextet1 a b)
+        → p2 ≡ specs.char_of (specs.sextet2 b c) → p3 ≡ specs.char_of (specs.sextet3 c)
+        → result ≡ Some (a, b, c)
     }
+    ensures sound {
+        (t : ℕ × ℕ × ℕ) → result ≡ Some t → specs.encode [ t.0, t.1, t.2 ] ≡ [ p0, p1, p2, p3 ]
+    }
+{
+    let c0 = from_char(p0);
+    let c1 = from_char(p1);
     let c2 = from_char(p2);
-    if c2 >= 64 {
-        return None;
-    }
-    if p3 == PAD {
-        return Some((c2, 0, 2, c2 & 3));
-    }
     let c3 = from_char(p3);
-    if c3 >= 64 {
-        return None;
-    }
-    Some((c2, c3, 3, 0))
-}
-
-/// Base64 をバイト列に戻す。docs/SPEC.md 3.2 の条件を満たさない入力には `None` を返す。
-#[total]
-pub fn decode(s: &[u8]) -> Option<Vec<u8>> {
-    let n = s.len();
-    if n % 4 != 0 {
-        return None;
-    }
-    let mut out = Vec::with_capacity((n / 4) * 3);
-    if n == 0 {
-        return Some(out);
-    }
-    let last = n - 4;
-    let mut i = 0;
-    'blocks: while i < last {
-        let c0 = from_char(s[i]);
-        let c1 = from_char(s[i + 1]);
-        let c2 = from_char(s[i + 2]);
-        let c3 = from_char(s[i + 3]);
-        if c0 >= 64 {
-            return None;
-        }
-        if c1 >= 64 {
-            return None;
-        }
-        if c2 >= 64 {
-            return None;
-        }
-        if c3 >= 64 {
-            return None;
-        }
-        out.push(byte0(c0, c1));
-        out.push(byte1(c1, c2));
-        out.push(byte2(c2, c3));
-        i += 4;
-    }
-    let c0 = from_char(s[last]);
-    let c1 = from_char(s[last + 1]);
     if c0 >= 64 {
         return None;
     }
     if c1 >= 64 {
         return None;
     }
-    let (c2, c3, count, spare) = match last_shape(c1, s[last + 2], s[last + 3]) {
-        Some(shape) => shape,
+    if c2 >= 64 {
+        return None;
+    }
+    if c3 >= 64 {
+        return None;
+    }
+    Some((byte0(c0, c1), byte1(c1, c2), byte2(c2, c3)))
+}
+
+/// 最後のブロック（`xxxx`・`xxx=`・`xx==`）を戻す。形が正しくなければ `None`。
+/// 正しければ `(余りビット, バイト数, b0, b1, b2)` を返す。出すのは、3バイトのうち先頭の「バイト数」個。
+/// 余りビットは、`xx==` では2文字目の値の下位4ビット、`xxx=` では3文字目の値の下位2ビット、`xxxx` では 0。
+#[total]
+fn last_block(p0: u8, p1: u8, p2: u8, p3: u8) -> Option<(u8, u8, u8, u8, u8)>
+    ensures complete1 {
+        (a : ℕ) → a < 256
+        → p0 ≡ specs.char_of (specs.sextet0 a) → p1 ≡ specs.char_of (specs.sextet1 a 0)
+        → p2 ≡ 61 → p3 ≡ 61
+        → result ≡ Some (0, 1, a, 0, 0)
+    }
+    ensures complete2 {
+        (a b : ℕ) → a < 256 → b < 256
+        → p0 ≡ specs.char_of (specs.sextet0 a) → p1 ≡ specs.char_of (specs.sextet1 a b)
+        → p2 ≡ specs.char_of (specs.sextet2 b 0) → p3 ≡ 61
+        → result ≡ Some (0, 2, a, b, 0)
+    }
+    ensures complete3 {
+        (a b c : ℕ) → a < 256 → b < 256 → c < 256
+        → p0 ≡ specs.char_of (specs.sextet0 a) → p1 ≡ specs.char_of (specs.sextet1 a b)
+        → p2 ≡ specs.char_of (specs.sextet2 b c) → p3 ≡ specs.char_of (specs.sextet3 c)
+        → result ≡ Some (0, 3, a, b, c)
+    }
+    ensures sound {
+        (t : ℕ × ℕ × ℕ × ℕ × ℕ) → result ≡ Some t → t.0 ≡ 0
+        → specs.encode (take t.1 [ t.2, t.3, t.4 ]) ≡ [ p0, p1, p2, p3 ]
+    }
+    ensures shape {
+        (t : ℕ × ℕ × ℕ × ℕ × ℕ) → result ≡ Some t
+        → (1 ≤ t.1) × (t.1 ≤ 3) × (t.1 + cond (eqb p3 61) (cond (eqb p2 61) 2 1) 0 ≡ 3) × (p1 ≢ 61)
+    }
+{
+    let c0 = from_char(p0);
+    let c1 = from_char(p1);
+    if c0 >= 64 {
+        return None;
+    }
+    if c1 >= 64 {
+        return None;
+    }
+    let b0 = byte0(c0, c1);
+    if p2 == PAD {
+        if p3 != PAD {
+            return None;
+        }
+        return Some((c1 & 15, 1, b0, 0, 0));
+    }
+    let c2 = from_char(p2);
+    if c2 >= 64 {
+        return None;
+    }
+    let b1 = byte1(c1, c2);
+    if p3 == PAD {
+        return Some((c2 & 3, 2, b0, b1, 0));
+    }
+    let c3 = from_char(p3);
+    if c3 >= 64 {
+        return None;
+    }
+    Some((0, 3, b0, b1, byte2(c2, c3)))
+}
+
+/// 3バイトのうち、先頭の `count` 個（1〜3）を `out` に足す。
+#[total]
+fn push_first(out: &mut Vec<u8>, count: u8, b0: u8, b1: u8, b2: u8)
+    requires least { 1 ≤ count }
+    requires most { count ≤ 3 }
+    ensures { out.new ≡ out.old ++ take count [ b0, b1, b2 ] }
+{
+    out.push(b0);
+    if count == 1 {
+        return;
+    }
+    out.push(b1);
+    if count == 2 {
+        return;
+    }
+    out.push(b2);
+}
+
+/// Base64 をバイト列に戻す。docs/SPEC.md 3.2 の条件を満たさない入力には `None` を返す。
+#[total]
+pub fn decode(s: &[u8]) -> Option<Vec<u8>>
+    ensures round_trip { (x : List ℕ) → specs.Bytes x → s.now ≡ specs.encode x → result ≡ Some x }
+    // T2-ONLY-BEGIN
+    ensures canonical { (x : List ℕ) → result ≡ Some x → specs.encode x ≡ s.now }
+    // T2-ONLY-END
+    ensures size {
+        (x : List ℕ) → result ≡ Some x → length x ≡ 3 * (length s.now / 4) - specs.padding s.now
+    }
+{
+    let n = s.len();
+    if n % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(n / 4 * 3);
+    if n == 0 {
+        return Some(out);
+    }
+    let last = n - 4;
+    let mut i = 0;
+    'blocks: while i < last {
+        let read = full_block(s[i], s[i + 1], s[i + 2], s[i + 3]);
+        let block = match read {
+            Some(block) => block,
+            None => return None,
+        };
+        out.push(block.0);
+        out.push(block.1);
+        out.push(block.2);
+        i += 4;
+    }
+    let read_last = last_block(s[last], s[last + 1], s[last + 2], s[last + 3]);
+    let tail = match read_last {
+        Some(tail) => tail,
         None => return None,
     };
+    let spare = tail.0;
     let is_canonical = spare == 0;
     if is_canonical {
-        out.push(byte0(c0, c1));
-        if count >= 2 {
-            out.push(byte1(c1, c2));
-        }
-        if count >= 3 {
-            out.push(byte2(c2, c3));
-        }
+        push_first(&mut out, tail.1, tail.2, tail.3, tail.4);
         Some(out)
     } else {
         None
     }
 }
+
+// ---- 公開関数どうしを組み合わせて確かめる関数（docs/SPEC.md の4.1節）。実行には使わない。
+
+/// T1：符号化したものを復号すると、元に戻る。
+#[total]
+fn round_trip(x: &[u8]) -> Option<Vec<u8>>
+    requires { specs.encoded_length (length x.now) < 2 ^ 64 }
+    ensures { result ≡ Some x.now }
+{
+    let text = encode(x);
+    decode(text.as_slice())
+}
+
+// T2-ONLY-BEGIN
+/// T2：復号できたものを符号化すると、元の入力になる。encode の requires は、decode の契約と長さの補題から導く。
+#[total]
+fn encodes_back(s: &[u8]) -> bool
+    ensures { result ≡ true }
+{
+    match decode(s) {
+        Some(x) => {
+            let text = encode(x.as_slice());
+            text.as_slice() == s
+        }
+        None => true,
+    }
+}
+// T2-ONLY-END
 
 // ---- テスト（docs/SPEC.md の7.1節）。期待値は RFC 4648 10節と、独立した道具（coreutils の base64）から書いた。
 

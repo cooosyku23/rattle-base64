@@ -1,6 +1,7 @@
-from RattleGenerated.Prelude use List, [], cond, eqb, ltb, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌
+from RattleGenerated.Prelude use
+    List, [], cond, eqb, ltb, ℕ, ⊤, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌
 
--- 参照仕様（docs/SPEC.md の3.1節）。表もビット演算も使わず、割り算と余りと掛け算で書く。
+-- encode の参照仕様（docs/SPEC.md の3.1節）。表もビット演算も使わず、割り算と余りと掛け算で書く。
 
 -- 6ビット値（0〜63）に対応する、アルファベットの文字。
 abbrev pub char_of : ℕ → ℕ
@@ -11,17 +12,37 @@ abbrev pub sextet0 : ℕ → ℕ
 sextet0 b0 = b0 / 4
 
 abbrev pub sextet1 : ℕ → ℕ → ℕ
-sextet1 b0 b1 = (b0 % 4) * 16 + b1 / 16
+sextet1 b0 b1 = b0 % 4 * 16 + b1 / 16
 
 abbrev pub sextet2 : ℕ → ℕ → ℕ
-sextet2 b1 b2 = (b1 % 16) * 4 + b2 / 64
+sextet2 b1 b2 = b1 % 16 * 4 + b2 / 64
 
 abbrev pub sextet3 : ℕ → ℕ
 sextet3 b2 = b2 % 64
 
 -- バイト列を Base64 にした文字の列。`=` は 61。
-pub encode : List ℕ → List ℕ
+abbrev pub encode : List ℕ → List ℕ
 encode [] = []
 encode (b0 ∷ []) = char_of (sextet0 b0) ∷ char_of (sextet1 b0 0) ∷ 61 ∷ 61 ∷ []
 encode (b0 ∷ b1 ∷ []) = char_of (sextet0 b0) ∷ char_of (sextet1 b0 b1) ∷ char_of (sextet2 b1 0) ∷ 61 ∷ []
-encode (b0 ∷ b1 ∷ b2 ∷ rest) = char_of (sextet0 b0) ∷ char_of (sextet1 b0 b1) ∷ char_of (sextet2 b1 b2) ∷ char_of (sextet3 b2) ∷ encode rest
+encode (b0 ∷ b1 ∷ b2 ∷ rest) =
+    char_of (sextet0 b0) ∷ char_of (sextet1 b0 b1) ∷ char_of (sextet2 b1 b2) ∷ char_of (sextet3 b2) ∷ encode rest
+
+-- 契約で使う言葉。
+
+-- n バイトを符号化したときの長さ 4⌈n/3⌉。
+abbrev pub encoded_length : ℕ → ℕ
+encoded_length n = 4 * ((n + 2) / 3)
+
+-- 「バイト列」であること。各要素が 256 未満。
+abbrev pub Bytes : List ℕ → Type 0
+Bytes [] = ⊤
+Bytes (b ∷ rest) = (b < 256) × Bytes rest
+
+-- 末尾の `=` の数。左から読み、`=` なら数を1増やし、`=` でなければ0に戻す。読み終えたときの数が答え。
+abbrev pub pads_from : ℕ → List ℕ → ℕ
+pads_from count [] = count
+pads_from count (c ∷ rest) = pads_from (cond (eqb c 61) (count + 1) 0) rest
+
+abbrev pub padding : List ℕ → ℕ
+padding s = pads_from 0 s

@@ -1,0 +1,3 @@
+-- T2-ONLY-FILE: T2（書き方が1通り）だけのための証明。ビルドAでは、このファイルごと取り除く。
+from RattleGenerated.Prelude use ThisTarget
+mod Canonical {𝓁} ⦃this_target : ThisTarget⦄ where

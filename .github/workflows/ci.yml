@@ -34,35 +34,128 @@ jobs:
         with:
           commit: 3237c1496bb7566637d2bacf51c67d8c984d4e56
 
-      # 証明つきのビルド。契約と証明をまだ書いていないため、いまは落ちてよい。
-      # 結果を表示するだけで、ジョブの合否にはしない。S5・S6 で合否に戻す。
+      # ビルドB（リポジトリのソースそのもの）。証明とコンパイル。テストの関数の証明も含む。
+      # このステップをジョブの合否にする。
       - name: 証明とコンパイル
         run: |
           status=0
+          start=$SECONDS
           bazel build --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no //:base64 > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
+          echo "::group::ログ全体"
           cat "$RUNNER_TEMP/build.log"
+          echo "::endgroup::"
           echo "終了コード: $status"
-          echo "---- 落ちた証明の一覧 ----"
-          grep -E '^error|^ +goal|^ +-->|^ERROR' "$RUNNER_TEMP/build.log" || echo "(なし)"
-          exit 0
+          echo "秒数: $((SECONDS - start))"
+          echo "Rattle の error: の行数: $(grep -c '^error' "$RUNNER_TEMP/build.log")"
+          echo "Bazel の ERROR: の行数: $(grep -c '^ERROR' "$RUNNER_TEMP/build.log")"
+          echo "goal の行数: $(grep -c '^ \+goal ' "$RUNNER_TEMP/build.log")"
+          free -h
+          exit "$status"
+
+      # 実装中の道具。解けていない目標を、使える事実と一緒に表示する。合否にはしない。S7 で取り除く。
+      - name: 解けていない目標の表示
+        if: ${{ !cancelled() }}
+        run: |
+          for target in //:base64.dev //:base64.tests.dev; do
+            echo "======== $target ========"
+            bazel run --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no "$target" 2>&1 || echo "終了コード: $?"
+          done
+
+      - name: テスト
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          bazel test --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no --test_output=all //:base64_test > "$RUNNER_TEMP/proved-test.log" 2>&1 || status=$?
+          grep -E '^(ok|FAILED|failed|FAIL|ABORTED|TIMEOUT|[0-9]+ passed)|base64::|^error|^ERROR' "$RUNNER_TEMP/proved-test.log" || echo "(該当する行なし)"
+          echo "終了コード: $status"
+          exit "$status"
 
       # 証明を省いたテスト。作業ツリーの写しを作り、写しの BUILD.bazel にだけ `proved = False` を足す。
-      # リポジトリのソースには `proved = False` を書かない。このステップをジョブの合否にする。
+      # リポジトリのソースには `proved = False` を書かない。証明がそろうまで、テストが通り続けることを確かめる。
       - name: 証明を省いたテスト
+        if: ${{ !cancelled() }}
         run: |
           copy="$(mktemp -d)"
           git archive HEAD | tar -x -C "$copy"
           cd "$copy"
           awk '{ print } /^rattle_(library|test)\($/ { print "    proved = False,"; added++ } END { if (added != 2) { print "proved = False を足した数が 2 ではない: " added > "/dev/stderr"; exit 1 } }' BUILD.bazel > BUILD.bazel.new
           mv BUILD.bazel.new BUILD.bazel
-          cat BUILD.bazel
           status=0
           bazel test --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no --test_output=all //:base64_test > "$RUNNER_TEMP/test.log" 2>&1 || status=$?
-          cat "$RUNNER_TEMP/test.log"
+          grep -E '^(ok|FAILED|failed|FAIL|ABORTED|TIMEOUT|[0-9]+ passed)|base64::|^error|^ERROR' "$RUNNER_TEMP/test.log" || cat "$RUNNER_TEMP/test.log"
           echo "終了コード: $status"
-          echo "---- テストごとの結果 ----"
-          grep -E '^(ok|FAILED|failed|FAIL|ABORTED|TIMEOUT|[0-9]+ passed)|base64::' "$RUNNER_TEMP/test.log" || echo "(なし)"
           exit "$status"
+
+      # 変形版。写しを作って、ビルドA、パッチ後のビルドB、パッチ後のビルドA、encode の requires を除いた版をビルドする。
+      # 結果を表示するだけで、合否にはしない。S7 で demo/verify-demo.sh に置き換える。
+      - name: 変形版
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          repo="$PWD"
+          work="$RUNNER_TEMP/variant"
+          summary=()
+          reset() {
+            rm -rf "$work"
+            mkdir -p "$work"
+            git archive HEAD | tar -x -C "$work"
+          }
+          # 落ちた証明を「どの関数のどの証明か」の形で取り出す。
+          refused() {
+            awk '
+              /^error: `[^`]+` has goals/ { fn = $0; sub(/^error: `/, "", fn); sub(/`.*/, "", fn); next }
+              /^error/ { fn = "" }
+              /^ +goal / { goal = $2; sub(/,$/, "", goal); print "goal", fn, goal }
+              /^ +--> [^ ]+\.antt:[0-9]+/ { print "antt", $2 }
+            ' "$1" | while read -r kind first second; do
+              if [ "$kind" = goal ]; then
+                echo "関数 $first の $second"
+              else
+                file=${first%%:*}
+                line=${first#*:}
+                line=${line%%:*}
+                echo "$file の $(head -n "$line" "$work/$file" | grep -oE '^ {0,2}pub [^ ]+' | tail -n 1 | sed 's/^ *pub //')"
+              fi
+            done
+          }
+          run() {
+            name=$1
+            log="$RUNNER_TEMP/variant-$name.log"
+            status=0
+            start=$SECONDS
+            (cd "$work" && bazel build --override_module=rattle="$RATTLE_WORKSPACE" --color=no --curses=no //:base64) > "$log" 2>&1 || status=$?
+            echo "======== 変形版 $name ========"
+            echo "::group::ログ全体（$name）"
+            cat "$log"
+            echo "::endgroup::"
+            errors=$(grep -c '^error' "$log")
+            bazel_errors=$(grep -c '^ERROR' "$log")
+            echo "[$name] 終了コード: $status"
+            echo "[$name] Rattle の error: の行数: $errors"
+            echo "[$name] Bazel の ERROR: の行数: $bazel_errors"
+            echo "[$name] 秒数: $((SECONDS - start))"
+            refused "$log" | sed "s/^/[$name] 落ちた証明: /"
+            summary+=("$name: 終了コード=$status error=$errors ERROR=$bazel_errors 秒数=$((SECONDS - start))")
+          }
+          reset; bash "$repo/demo/make-build-a.sh" "$work"; run build-a
+          reset; (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch"); run patched-b
+          reset; bash "$repo/demo/make-build-a.sh" "$work"; (cd "$work" && patch -p1 < "$repo/demo/break-canonical.patch"); run patched-a
+          # encode の requires の行を除く（docs/SPEC.md の9節2）。
+          reset
+          python3 - "$work/src/lib.rt" <<'PY'
+          import sys
+          path = sys.argv[1]
+          text = open(path, encoding="utf-8").read()
+          old = "    requires { specs.encoded_length (length x.now) < 2 ^ 64 }\n    ensures spec {"
+          if text.count(old) != 1:
+              print(f"取り除く対象が1か所ではない（{text.count(old)} か所）")
+              sys.exit(1)
+          open(path, "w", encoding="utf-8").write(text.replace(old, "    ensures spec {"))
+          PY
+          run no-requires
+          echo "======== まとめ ========"
+          printf '%s\n' "${summary[@]}"
+          exit 0
 
       - name: 使った量を表示する
         if: ${{ !cancelled() }}

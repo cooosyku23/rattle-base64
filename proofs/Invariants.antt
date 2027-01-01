@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.base64.crate.given use decode-given, encode-given
+from Rattle.base64.specs use Bytes, encode as spec_encode
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- encode のループ。これまでに出した文字の列に、残りのバイトを符号化したものを続けると、全体を符号化したものになる。
+abbrev pub encode {𝓁} : encode-given {𝓁, _}
+encode = record {
+  blocks = λ now.
+    (now.i ≤ length now.x.now)
+    × (now.out ++ spec_encode (drop now.i now.x.now) ≡ spec_encode now.x.now);
+  blocks-measure = λ now. now.n - now.i;
+}
+
+-- decode のループ。
+--   0: まだ最後のブロックに達していない。
+--   1: 出したバイト数と、読んだ文字数の関係（T5）。
+--   2: T1 の向き。入力が x を符号化したものなら、出したバイトは x の先頭で、残りの文字は x の残りを符号化したもの。
+--   3: T2 の向き。出したバイトを符号化すると、読んだ文字になる。
+abbrev pub decode {𝓁} : decode-given {𝓁, _}
+decode = record {
+  blocks = λ now.
+    (now.i ≤ now.last)
+    × (length now.out * 4 ≡ now.i * 3)
+    × ((x : List ℕ) → Bytes x → now.s.now ≡ spec_encode x
+        → (rem : List ℕ) × (x ≡ now.out ++ rem) × Bytes rem × (drop now.i now.s.now ≡ spec_encode rem))
+    × (spec_encode now.out ≡ take now.i now.s.now);
+  blocks-measure = λ now. now.last - now.i;
+}
