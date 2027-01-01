@@ -46,6 +46,27 @@ open(path, "w", encoding="utf-8").write(text.replace(old, new))
 PY
 }
 
+# 落ちた証明を「どの関数のどの証明か」の形で取り出す（verify-demo.sh で使う取り出し方の試作）。
+#   - 既定の戦術が解けなかった証明: `error:` の行の関数名と、`goal` の行の証明の名前。
+#   - proofs/ に手で書いた証明: `-->` の行が指す .antt ファイルの行から上へ探した、直近の `pub 名前`。
+# rattle/tests/programs/library_variants.sh の refused にならう。
+refused() { # ログ
+    awk '
+        /^error: `[^`]+` has goals/ { fn = $0; sub(/^error: `/, "", fn); sub(/`.*/, "", fn); next }
+        /^error/ { fn = "" }
+        /^ +goal / { goal = $2; sub(/,$/, "", goal); print "goal", fn, goal }
+        /^ +--> [^ ]+\.antt:[0-9]+/ { print "antt", $2 }
+    ' "$1" | while read -r kind first second; do
+        if [ "$kind" = goal ]; then
+            echo "関数 $first の $second"
+        else
+            local file=${first%%:*} line=${first#*:}
+            line=${line%%:*}
+            echo "$file の $(head -n "$line" "$work/$file" | grep -oE '^ {0,2}pub [^ ]+' | tail -n 1 | sed 's/^ *pub //')"
+        fi
+    done
+}
+
 # 名前を付けてビルドし、結果を表示する。2つ目以降の引数は、bazel のサブコマンドと対象。
 run() {
     local name=$1
@@ -69,6 +90,7 @@ run() {
     echo "[$name] 秒数: $((SECONDS - start))"
     echo "[$name] ---- 要点 ----"
     grep -nE '^error|^ +goal|^ +-->|^ERROR|^warning' "$log" | sed "s/^/[$name] 要点 /"
+    refused "$log" | sed "s/^/[$name] 落ちた証明: /"
     summary+=("$name: 終了コード=$status error=$errors ERROR=$bazel_errors 秒数=$((SECONDS - start))")
 }
 
@@ -85,6 +107,30 @@ replace src/lib.rt "let low = c1 / 16;" "let low = c1 / 32;"
                                          run double-clause
 reset; drop_hand_proof;                  run auto
 reset; drop_hand_proof; break_canonical; run auto-patched
+
+# 3か所を同時に壊す: 判定（canonical）、canonical より後ろに書いた節（size）、decode1 より後ろの関数。
+reset; break_canonical
+replace src/lib.rt "ensures size { (b : ℕ) → result ≡ Some b → b < 256 }" "ensures size { (b : ℕ) → result ≡ Some b → b < 100 }"
+cat >> "$work/src/lib.rt" <<'RT'
+
+#[total]
+pub fn after(x: u8) -> u8
+    ensures wrong { result < 8 }
+{
+    x & 15
+}
+RT
+                                         run triple
+# 変えた部分だけを検査するコマンド（.dev）が、何を表示するか。
+reset;                                   run dev run //:base64.dev
+reset; break_canonical;                  run dev-patched run //:base64.dev
+reset; drop_hand_proof; break_canonical; run dev-auto-patched-only run //:base64.dev -- --only decode1
+# パッチの後に、使える事実の名前がどう変わるか。
+reset; drop_hand_proof; break_canonical
+cp "$s2/probe/Probe2.antt" "$work/proofs/Probe.antt"
+replace proofs/Lib.antt "pub from" "pub mod Probe
+pub from"
+                                         run probe2-patched
 
 # ---- 名前を調べる
 reset; drop_hand_proof
@@ -103,6 +149,11 @@ use_variant helper; build_a; break_helper;   run helper-build-a-patched
 
 # ---- 本体の参考: 表、スライス、ビット演算
 use_variant table;                           run table
+use_variant table
+rm "$work/proofs/Tables.antt"
+replace proofs/Lib.antt "pub mod Tables
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic" "pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic"
+                                             run table-auto
 use_variant slice;                           run slice
 use_variant slice
 cp "$s2/slice/LibWithFour.antt" "$work/proofs/Lib.antt"
@@ -137,6 +188,15 @@ replace src/lib.rt "#[test]" "#[test]
 #[partial]"
                                              run total-partial-test build //:base64 //:base64_test
                                              run total-partial-test-run test --test_output=all //:base64_test
+
+reset; cat "$s2/total/test_fn.rt" >> "$work/src/lib.rt"
+replace src/lib.rt '#![targets("x86_64-linux")]' '#![targets("x86_64-linux")]
+#![total]'
+replace src/lib.rt "fn rfc_example() {" "fn rfc_example()
+    panics_only_if { ⊤ }
+{"
+                                             run total-panics-test build //:base64 //:base64_test
+                                             run total-panics-test-run test --test_output=all //:base64_test
 
 echo "======== まとめ ========"
 printf '%s\n' "${summary[@]}"
